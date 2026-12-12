@@ -926,7 +926,7 @@ if [ "$INSTALL_DOOR" = true ]; then
     # I2C access for an I2C LCD or PN532 (group only exists on a Pi image)
     getent group i2c > /dev/null 2>&1 && usermod -aG i2c pidoors 2>/dev/null || true
 
-    cp "$DOOR_SRC/pidoors.py" "$INSTALL_DIR/"
+    cp "$DOOR_SRC/pidoors.py" "$DOOR_SRC/db_tls.py" "$INSTALL_DIR/"
     [ -f "$DOOR_SRC/lcd.py" ] && cp "$DOOR_SRC/lcd.py" "$INSTALL_DIR/"
     [ -d "$DOOR_SRC/readers" ] && cp -r "$DOOR_SRC/readers/"* "$INSTALL_DIR/readers/" 2>/dev/null || true
     [ -d "$DOOR_SRC/formats" ] && cp -r "$DOOR_SRC/formats/"* "$INSTALL_DIR/formats/" 2>/dev/null || true
@@ -1013,17 +1013,19 @@ EOF
 EOF
     ok "Zone file written"
 
-    # Download CA cert from server for TLS database connections
-    # Try HTTPS first (with -k since CA is what we're downloading), fall back to HTTP
-    info "Downloading database TLS certificate..."
-    if curl -sf -k "https://$DB_HOST/ca.pem" -o "$INSTALL_DIR/conf/ca.pem" 2>/dev/null || \
-       curl -sf "http://$DB_HOST/ca.pem" -o "$INSTALL_DIR/conf/ca.pem" 2>/dev/null; then
-        chown pidoors:pidoors "$INSTALL_DIR/conf/ca.pem"
+    # Preserve the provisioned trust anchor. Never bootstrap trust over HTTP
+    # or an unverified HTTPS connection.
+    if [ "$INSTALL_SERVER" = true ]; then
+        install -m 600 /etc/mysql/ssl/ca.pem "$INSTALL_DIR/conf/ca.pem"
+    elif [ ! -s "$INSTALL_DIR/conf/ca.pem" ]; then
+        if curl -fsS --max-time 10 "https://$DB_HOST/ca.pem" -o "$INSTALL_DIR/conf/ca.pem.new"; then
+            mv "$INSTALL_DIR/conf/ca.pem.new" "$INSTALL_DIR/conf/ca.pem"
+        else
+            warn "Provision $INSTALL_DIR/conf/ca.pem via a trusted channel before connecting."
+        fi
+    fi
+    if [ -f "$INSTALL_DIR/conf/ca.pem" ]; then
         chmod 600 "$INSTALL_DIR/conf/ca.pem"
-        ok "TLS certificate downloaded — database connections will be encrypted"
-    else
-        warn "Could not download CA certificate from server"
-        warn "Database connections will be unencrypted. You can add TLS later by placing ca.pem in $INSTALL_DIR/conf/"
     fi
 
     # Permissions
@@ -1097,13 +1099,12 @@ import json, pymysql, os
 cfg = json.load(open('$INSTALL_DIR/conf/config.json'))
 zc = cfg['$DOOR_NAME']
 ca_path = '$INSTALL_DIR/conf/ca.pem'
-kw = dict(host=zc['sqladdr'], user=zc['sqluser'], password=zc['sqlpass'],
-          database=zc['sqldb'], connect_timeout=5)
-if os.path.isfile(ca_path) and os.path.getsize(ca_path) > 0:
-    kw['ssl'] = {'ca': ca_path}
-else:
-    kw['ssl_disabled'] = True
-db = pymysql.connect(**kw)
+import sys
+sys.path.insert(0, '$INSTALL_DIR')
+from db_tls import connect_verified
+db = connect_verified(ca_path, host=zc['sqladdr'], user=zc['sqluser'],
+                      password=zc['sqlpass'], database=zc['sqldb'],
+                      connect_timeout=5)
 c = db.cursor()
 # Update if door exists, insert will happen on first heartbeat if not
 c.execute('UPDATE doors SET api_key = %s, listen_port = %s WHERE name = %s',
@@ -1125,32 +1126,16 @@ try:
         cfg = json.load(f)
     zc = cfg['$DOOR_NAME']
     ca_path = '$INSTALL_DIR/conf/ca.pem'
-    db = None
-    tls_used = False
-    for use_tls in [True, False]:
-        try:
-            kw = dict(host=zc['sqladdr'], user=zc['sqluser'], password=zc['sqlpass'],
-                      database=zc['sqldb'], connect_timeout=5)
-            if use_tls and os.path.isfile(ca_path) and os.path.getsize(ca_path) > 0:
-                kw['ssl'] = {'ca': ca_path}
-            else:
-                kw['ssl_disabled'] = True
-                if use_tls:
-                    continue
-            db = pymysql.connect(**kw)
-            tls_used = use_tls and 'ssl' in kw
-            break
-        except Exception as e:
-            err = str(e).upper()
-            if use_tls and ('SSL' in err or 'CERTIFICATE' in err or 'TLS' in err):
-                continue
-            raise
-    if db is None:
-        raise RuntimeError('Could not connect')
+    import sys
+    sys.path.insert(0, '$INSTALL_DIR')
+    from db_tls import connect_verified
+    db = connect_verified(ca_path, host=zc['sqladdr'], user=zc['sqluser'],
+                          password=zc['sqlpass'], database=zc['sqldb'],
+                          connect_timeout=5)
     cursor = db.cursor()
     cursor.execute('SELECT name, status FROM doors WHERE name = %s', ('$DOOR_NAME',))
     row = cursor.fetchone()
-    mode = 'TLS' if tls_used else 'plain'
+    mode = 'TLS'
     if row:
         print(f'EXISTS:{row[1]}:{mode}')
     else:

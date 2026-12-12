@@ -73,7 +73,7 @@ log "Server API is ready"
 # Copy controller files (mirrors install.sh lines 731–741)
 # ──────────────────────────────────────────────
 log "Deploying controller files..."
-cp /src/pidoors/pidoors.py "$INSTALL_DIR/"
+cp /src/pidoors/pidoors.py /src/pidoors/db_tls.py "$INSTALL_DIR/"
 [ -d /src/pidoors/readers ] && cp -r /src/pidoors/readers/* "$INSTALL_DIR/readers/" 2>/dev/null || true
 [ -d /src/pidoors/formats ] && cp -r /src/pidoors/formats/* "$INSTALL_DIR/formats/" 2>/dev/null || true
 [ -f /src/VERSION ] && cp /src/VERSION "$INSTALL_DIR/"

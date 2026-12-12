@@ -190,13 +190,8 @@ def _try_db_connect(kwargs):
     failure (treated as offline) so we fail SECURE rather than leaking
     credentials over the wire.
     """
-    kw = dict(kwargs)
-    # ssl_verify_cert / ssl_verify_identity require pymysql >= 1.0; harmless on
-    # older versions where the 'ssl' dict alone enables verification.
-    kw['ssl'] = {'ca': SSL_CA_PATH}
-    kw['ssl_verify_cert'] = True
-    kw['ssl_verify_identity'] = True
-    return pymysql.connect(**kw)
+    from db_tls import connect_verified
+    return connect_verified(SSL_CA_PATH, **kwargs)
 
 
 def get_db_connection(timeout=5):
@@ -208,9 +203,8 @@ def get_db_connection(timeout=5):
     over plaintext HTTP at runtime — doing so would let anyone on the path
     inject their own CA and MITM the credential/access-decision traffic.
 
-    If conf/ca.pem is missing/empty, or the verified-TLS connection fails for
-    any reason, this returns None (caller treats the DB as offline and uses the
-    local cache). There is NO cleartext / ssl_disabled fallback.
+    A missing or empty CA returns None. Connection and verification errors
+    propagate to callers. Neither path retries without verified TLS.
     """
     global ssl_mode
 

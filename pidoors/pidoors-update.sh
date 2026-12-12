@@ -50,27 +50,12 @@ import os, json, pymysql
 cfg = json.load(open(os.environ['PIDOORS_CONFIG']))
 zc = cfg[os.environ['PIDOORS_ZONE']]
 ca_path = os.path.join(os.path.dirname(os.environ['PIDOORS_CONFIG']), 'ca.pem')
-db = None
-# Try TLS first, fall back to plain
-for use_tls in [True, False]:
-    try:
-        kw = dict(host=zc['sqladdr'], user=zc['sqluser'], password=zc['sqlpass'],
-                  database=zc['sqldb'], connect_timeout=5)
-        if use_tls and os.path.isfile(ca_path) and os.path.getsize(ca_path) > 0:
-            kw['ssl'] = {'ca': ca_path}
-        else:
-            kw['ssl_disabled'] = True
-            if use_tls:
-                continue  # No cert, skip straight to plain
-        db = pymysql.connect(**kw)
-        break
-    except Exception as e:
-        err = str(e).upper()
-        if use_tls and ('SSL' in err or 'CERTIFICATE' in err or 'TLS' in err):
-            continue  # TLS failed, try plain
-        raise
-if db is None:
-    raise RuntimeError('Could not connect to database')
+import sys
+sys.path.insert(0, '$INSTALL_DIR')
+from db_tls import connect_verified
+db = connect_verified(ca_path, host=zc['sqladdr'], user=zc['sqluser'],
+                      password=zc['sqlpass'], database=zc['sqldb'],
+                      connect_timeout=5)
 c = db.cursor()
 version = os.environ.get('PIDOORS_VERSION', '')
 detail = os.environ.get('PIDOORS_DETAIL', '')
@@ -112,28 +97,12 @@ import os, json, pymysql
 cfg = json.load(open(os.environ['PIDOORS_CONFIG']))
 zc = cfg[os.environ['PIDOORS_ZONE']]
 ca_path = os.path.join(os.path.dirname(os.environ['PIDOORS_CONFIG']), 'ca.pem')
-db = None
-
-# Try TLS first, fall back to plain
-for use_tls in [True, False]:
-    try:
-        kw = dict(host=zc['sqladdr'], user=zc['sqluser'], password=zc['sqlpass'],
-                  database=zc['sqldb'], connect_timeout=10)
-        if use_tls and os.path.isfile(ca_path) and os.path.getsize(ca_path) > 0:
-            kw['ssl'] = {'ca': ca_path}
-        else:
-            kw['ssl_disabled'] = True
-            if use_tls:
-                continue
-        db = pymysql.connect(**kw)
-        break
-    except Exception as e:
-        err = str(e).upper()
-        if use_tls and ('SSL' in err or 'CERTIFICATE' in err or 'TLS' in err):
-            continue
-        raise
-if db is None:
-    raise RuntimeError('Could not connect to database')
+import sys
+sys.path.insert(0, '$INSTALL_DIR')
+from db_tls import connect_verified
+db = connect_verified(ca_path, host=zc['sqladdr'], user=zc['sqluser'],
+                      password=zc['sqlpass'], database=zc['sqldb'],
+                      connect_timeout=10)
 
 # Read migration SQL and split into individual statements
 with open(os.environ['PIDOORS_MIGRATION'], 'r') as f:
@@ -350,6 +319,7 @@ copy_file() {
 }
 
 # Core files
+copy_file "$SRC_DIR/db_tls.py" "$INSTALL_DIR/db_tls.py"
 copy_file "$SRC_DIR/pidoors.py" "$INSTALL_DIR/pidoors.py"
 [ -f "$SRC_DIR/lcd.py" ] && copy_file "$SRC_DIR/lcd.py" "$INSTALL_DIR/lcd.py"
 # I2C access for an I2C LCD (group only exists on a Pi image)
@@ -572,13 +542,12 @@ if changed:
     try:
         import pymysql
         ca_path = os.path.join('$CONF_DIR', 'ca.pem')
-        kw = dict(host=zc['sqladdr'], user=zc['sqluser'], password=zc['sqlpass'],
-                  database=zc['sqldb'], connect_timeout=5)
-        if os.path.isfile(ca_path) and os.path.getsize(ca_path) > 0:
-            kw['ssl'] = {'ca': ca_path}
-        else:
-            kw['ssl_disabled'] = True
-        db = pymysql.connect(**kw)
+        import sys
+        sys.path.insert(0, '$INSTALL_DIR')
+        from db_tls import connect_verified
+        db = connect_verified(ca_path, host=zc['sqladdr'], user=zc['sqluser'],
+                              password=zc['sqlpass'], database=zc['sqldb'],
+                              connect_timeout=5)
         c = db.cursor()
         c.execute('UPDATE doors SET api_key = %s, listen_port = %s WHERE name = %s',
                   (zc['api_key'], zc['listen_port'], zone))
