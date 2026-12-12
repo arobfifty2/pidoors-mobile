@@ -516,7 +516,7 @@ EOF
     if [ ! -f "$MIGRATION_SQL" ]; then
         fail "database_migration.sql not found in $SCRIPT_DIR"
         fail "This file is required to create the access control tables."
-        fail "Re-clone the repository: git clone https://github.com/sybethiesant/pidoors.git"
+        fail "Re-clone the repository: git clone https://github.com/arobfifty2/pidoors-mobile.git"
         exit 1
     fi
 
@@ -1036,21 +1036,19 @@ EOF
     chmod 600 "$INSTALL_DIR/conf/listener.key" 2>/dev/null || true
     chmod 644 "$INSTALL_DIR/conf/listener.crt" 2>/dev/null || true
 
-    # Root-own the update script (sudoers entry allows pidoors user to run it as root)
+    # Retain the disabled updater for compatibility.
     chown root:root "$INSTALL_DIR/pidoors-update.sh" 2>/dev/null || true
     chmod 755 "$INSTALL_DIR/pidoors-update.sh" 2>/dev/null || true
     ok "Permissions set"
 
-    # Add sudoers entry for update script (allows pidoors user to run update as root)
+    # Only the controller restart used after a rename is needed.
     SUDOERS_FILE="/etc/sudoers.d/pidoors-update"
     cat > "$SUDOERS_FILE" <<SUDOEOF
-pidoors ALL=(ALL) NOPASSWD: $INSTALL_DIR/pidoors-update.sh
-pidoors ALL=(ALL) NOPASSWD: /usr/bin/systemd-run
 pidoors ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart pidoors
 pidoors ALL=(ALL) NOPASSWD: /bin/systemctl restart pidoors
 SUDOEOF
     chmod 440 "$SUDOERS_FILE"
-    ok "Sudoers entry for self-update configured"
+    ok "Controller restart permissions configured"
 
     # Systemd service
     if [ -f "$DOOR_SRC/pidoors.service" ]; then

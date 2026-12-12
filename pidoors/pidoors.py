@@ -36,7 +36,6 @@ import threading
 import syslog
 import socket
 import fcntl
-import subprocess
 import hmac
 import tempfile
 
@@ -3015,12 +3014,12 @@ def send_heartbeat():
             """, (zone, myip, locked_status, held_open_val, reader, VERSION, push_listener_port, controller_api_key, door_open_val))
             report(f"Door '{zone}' auto-registered in database")
 
-        # Clear stale "updating" status — if we're heartbeating, the update finished
+        # A heartbeat cannot establish that a previously requested update succeeded.
         cursor.execute("""
             UPDATE doors
             SET update_status = %s, update_status_time = NOW()
             WHERE name = %s AND update_status LIKE 'updating%%'
-        """, (f'success: running {VERSION}', zone))
+        """, ('failed: automatic updates disabled', zone))
 
         db.commit()
 
@@ -3030,16 +3029,15 @@ def send_heartbeat():
         """, (zone,))
         row = cursor.fetchone()
         if row and row.get('update_requested'):
-            report("Update requested by server, initiating update...")
+            report("Ignoring update request: automatic updates disabled for this fork")
             cursor.execute("""
                 UPDATE doors
                 SET update_requested = 0,
-                    update_status = 'updating',
+                    update_status = 'failed: automatic updates disabled',
                     update_status_time = NOW()
                 WHERE name = %s
             """, (zone,))
             db.commit()
-            trigger_update()
 
         # Check if door sensor GPIO pin or invert setting changed in DB
         if row:
@@ -3386,9 +3384,7 @@ def _run_push_listener(port, api_key, cert_file, key_file):
                     self._respond(500, {'ok': False, 'error': str(e)})
 
             elif path == '/cmd/update':
-                report(f"Push: update requested from {client_ip}")
-                trigger_update()
-                self._respond(200, {'ok': True, 'updating': True})
+                self._respond(403, {'ok': False, 'error': 'Automatic controller updates disabled'})
 
             elif path == '/cmd/sync':
                 report(f"Push: cache sync requested from {client_ip}")
@@ -3482,31 +3478,6 @@ _start_time = time.time()
 # ============================================================
 # SELF-UPDATE
 # ============================================================
-
-def trigger_update():
-    """Launch the update script detached so it survives service restart"""
-    update_script = os.path.join(INSTALL_DIR, 'pidoors-update.sh')
-    if not os.path.isfile(update_script):
-        report(f"Update script not found: {update_script}")
-        return
-    try:
-        # Use systemd-run to launch the update in its own transient service.
-        # This fully escapes the pidoors.service cgroup so the update script
-        # is not killed when systemctl stop pidoors runs.
-        import time as _time
-        unit_name = f'pidoors-update-{int(_time.time())}'
-        subprocess.Popen(
-            ['sudo', 'systemd-run', f'--unit={unit_name}',
-             '--description=PiDoors Controller Update',
-             update_script, zone],
-            start_new_session=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL
-        )
-        report("Update script launched")
-    except Exception as e:
-        report(f"Failed to launch update script: {e}")
-
 
 # ============================================================
 # CLEANUP
