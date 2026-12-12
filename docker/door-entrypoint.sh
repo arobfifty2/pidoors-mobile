@@ -39,41 +39,21 @@ fi
 # but brace expansion may fail in some Docker build shells)
 mkdir -p "$INSTALL_DIR/conf" "$INSTALL_DIR/cache" "$INSTALL_DIR/readers" "$INSTALL_DIR/formats"
 
-# ──────────────────────────────────────────────
-# Wait for server's MariaDB to be ready
-# (mirrors install.sh verification, lines 900–941)
-# ──────────────────────────────────────────────
-log "Waiting for database on $DB_HOST..."
-until "$INSTALL_DIR/venv/bin/python3" -c "
-import pymysql, sys
-try:
-    pymysql.connect(host='$DB_HOST', user='$DB_USER', password='$DB_PASS',
-                    database='$DB_NAME', connect_timeout=3, ssl_disabled=True)
-    sys.exit(0)
-except Exception:
-    sys.exit(1)
-" 2>/dev/null; do
-    sleep 2
-done
-log "Database is ready"
-
-# ──────────────────────────────────────────────
-# Wait for server HTTPS API (nginx + PHP-FPM)
-# The cert signing endpoint must be available before we generate certs.
-# On bare-metal installs the server is already running; in Docker both
-# containers start simultaneously so we need to wait.
-# ──────────────────────────────────────────────
-log "Waiting for server API..."
-until curl -sk -o /dev/null -w '%{http_code}' "https://$DB_HOST/api/doors" 2>/dev/null | grep -q '^[2-5]'; do
-    sleep 2
-done
-log "Server API is ready"
-
-# ──────────────────────────────────────────────
-# Copy controller files (mirrors install.sh lines 731–741)
-# ──────────────────────────────────────────────
-log "Deploying controller files..."
-cp /src/pidoors/pidoors.py /src/pidoors/db_tls.py "$INSTALL_DIR/"
+# Compose starts us after the server is healthy. Only the public CA is shared.
+install -m 600 /run/pidoors-trust/ca.pem "$INSTALL_DIR/conf/ca.pem"
+CA_PATH="$INSTALL_DIR/conf/ca.pem"
+openssl verify -CAfile "$CA_PATH" "$CA_PATH"
+cp /src/pidoors/db_tls.py "$INSTALL_DIR/"
+log "Checking verified database connection..."
+"$INSTALL_DIR/venv/bin/python3" -c "
+import os, sys
+sys.path.insert(0, '$INSTALL_DIR')
+from db_tls import connect_verified
+db = connect_verified('$INSTALL_DIR/conf/ca.pem', host='$DB_HOST', user='$DB_USER',
+                      password=os.environ['DB_PASS'], database='$DB_NAME', connect_timeout=5)
+db.close()
+"
+cp /src/pidoors/pidoors.py "$INSTALL_DIR/"
 [ -d /src/pidoors/readers ] && cp -r /src/pidoors/readers/* "$INSTALL_DIR/readers/" 2>/dev/null || true
 [ -d /src/pidoors/formats ] && cp -r /src/pidoors/formats/* "$INSTALL_DIR/formats/" 2>/dev/null || true
 [ -f /src/VERSION ] && cp /src/VERSION "$INSTALL_DIR/"
@@ -84,47 +64,29 @@ chmod +x "$INSTALL_DIR/pidoors.py"
 # Generate TLS certificate for push listener
 # (mirrors install.sh lines 749–772)
 # ──────────────────────────────────────────────
-# Always regenerate cert on startup — ensures CA-signed cert now that API is ready
-# (On first run, no cert exists. On restart, the old self-signed cert gets replaced.)
 if true; then
     log "Generating TLS certificate for push listener..."
     openssl genrsa 2048 > "$INSTALL_DIR/conf/listener.key" 2>/dev/null
     openssl req -new -key "$INSTALL_DIR/conf/listener.key" \
-        -out /tmp/pidoors-controller.csr \
+        -out "$INSTALL_DIR/conf/listener.csr" \
         -subj "/CN=$DOOR_NAME" 2>/dev/null
 
-    # Try CA-signed via server API first (mirrors install.sh lines 757–771)
-    CSR_PEM=$(cat /tmp/pidoors-controller.csr)
-    SIGN_RESPONSE=$(curl -sf -k "https://$DB_HOST/api/certs/sign" \
-        -H 'Content-Type: application/json' \
-        -d "{\"db_user\":\"$DB_USER\",\"db_pass\":\"$DB_PASS\",\"csr\":$("$INSTALL_DIR/venv/bin/python3" -c "import sys,json; print(json.dumps(sys.stdin.read()))" <<< "$CSR_PEM"),\"door_name\":\"$DOOR_NAME\",\"door_ip\":\"$(hostname -i)\",\"enrollment_token\":\"${ENROLLMENT_TOKEN:-}\"}" \
-        2>/dev/null) || SIGN_RESPONSE=""
-
-    if echo "$SIGN_RESPONSE" | "$INSTALL_DIR/venv/bin/python3" -c "import sys,json; cert=json.load(sys.stdin)['cert']; open('$INSTALL_DIR/conf/listener.crt','w').write(cert)" 2>/dev/null; then
+    # An empty token explicitly selects polling. Never downgrade failed enrollment.
+    if [ -n "${ENROLLMENT_TOKEN:-}" ]; then
+        ENROLL_PASSWORD="$DB_PASS" ENROLL_SECRET="$ENROLLMENT_TOKEN" \
+            "$INSTALL_DIR/venv/bin/python3" "/src/pidoors/enroll.py" "$DB_HOST" "$CA_PATH" "$DB_USER" "$DOOR_NAME" "$(hostname -i)" \
+            "$INSTALL_DIR/conf/listener.csr" "$INSTALL_DIR/conf/listener.crt"
+        openssl verify -CAfile "$CA_PATH" "$INSTALL_DIR/conf/listener.crt"
         log "TLS certificate signed by PiDoors CA"
     else
-        # Fallback to self-signed
+        # Explicit polling-only setup
         openssl req -x509 -key "$INSTALL_DIR/conf/listener.key" \
-            -in /tmp/pidoors-controller.csr \
+            -in "$INSTALL_DIR/conf/listener.csr" \
             -out "$INSTALL_DIR/conf/listener.crt" \
             -days 3650 > /dev/null 2>&1
-        log "TLS certificate generated (self-signed — CA signing unavailable)"
+        log "TLS certificate generated (self-signed — polling only)"
     fi
-    rm -f /tmp/pidoors-controller.csr
-fi
-
-# ──────────────────────────────────────────────
-# Download CA cert from server (mirrors install.sh lines 803–812)
-# ──────────────────────────────────────────────
-# Always download — server API is confirmed ready at this point
-if true; then
-    log "Downloading database TLS certificate..."
-    if curl -sf -k "https://$DB_HOST/ca.pem" -o "$INSTALL_DIR/conf/ca.pem" 2>/dev/null || \
-       curl -sf "http://$DB_HOST/ca.pem" -o "$INSTALL_DIR/conf/ca.pem" 2>/dev/null; then
-        log "TLS certificate downloaded — database connections will be encrypted"
-    else
-        log "WARNING: Could not download CA certificate, connections will be unencrypted"
-    fi
+    rm -f "$INSTALL_DIR/conf/listener.csr"
 fi
 
 # ──────────────────────────────────────────────
@@ -184,15 +146,11 @@ chmod 644 "$INSTALL_DIR/conf/listener.crt" 2>/dev/null || true
 # ──────────────────────────────────────────────
 log "Registering door in database..."
 "$INSTALL_DIR/venv/bin/python3" -c "
-import pymysql, os
-kw = dict(host='$DB_HOST', user='$DB_USER', password='$DB_PASS',
-          database='$DB_NAME', connect_timeout=5)
-ca_path = '$INSTALL_DIR/conf/ca.pem'
-if os.path.isfile(ca_path) and os.path.getsize(ca_path) > 0:
-    kw['ssl'] = {'ca': ca_path}
-else:
-    kw['ssl_disabled'] = True
-db = pymysql.connect(**kw)
+import os, sys
+sys.path.insert(0, '$INSTALL_DIR')
+from db_tls import connect_verified
+db = connect_verified('$INSTALL_DIR/conf/ca.pem', host='$DB_HOST', user='$DB_USER',
+                      password=os.environ['DB_PASS'], database='$DB_NAME', connect_timeout=5)
 cur = db.cursor()
 cur.execute('''
     INSERT IGNORE INTO doors (name, location, description)
@@ -203,7 +161,7 @@ cur.execute('UPDATE doors SET api_key = %s, listen_port = %s WHERE name = %s',
 db.commit()
 db.close()
 print('[door] Door registered with push API key')
-" 2>/dev/null || log "WARNING: Could not register door (will auto-register on first heartbeat)"
+"
 
 # ──────────────────────────────────────────────
 # Launch pidoors.py with mock GPIO

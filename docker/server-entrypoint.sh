@@ -233,7 +233,7 @@ if [ ! -f "$CERT_DIR/ca.pem" ]; then
     openssl req -new -key "$CERT_DIR/server-key.pem" \
         -out "$CERT_DIR/server-req.pem" \
         -subj "/CN=PiDoors DB Server" 2>/dev/null
-    openssl x509 -req -days 3650 \
+    openssl x509 -req -days 3650 -extfile <(echo 'subjectAltName=DNS:server') \
         -in "$CERT_DIR/server-req.pem" \
         -CA "$CERT_DIR/ca.pem" \
         -CAkey "$CERT_DIR/ca-key.pem" \
@@ -261,12 +261,32 @@ if [ -f "$CERT_DIR/ca-key.pem" ]; then
     chmod 640 "$CERT_DIR"/ca-key.pem 2>/dev/null || true
 fi
 
-# Configure MariaDB TLS + remote access (only on first setup)
-MARIADB_CNF="/etc/mysql/mariadb.conf.d/50-server.cnf"
-if [ -f "$MARIADB_CNF" ] && ! grep -q "ssl-ca" "$MARIADB_CNF"; then
-    sed -i "/^\[mysqld\]/a ssl-ca = ${CERT_DIR}/ca.pem\nssl-cert = ${CERT_DIR}/server-cert.pem\nssl-key = ${CERT_DIR}/server-key.pem" "$MARIADB_CNF"
+# Upgrade the legacy DB leaf in place without rotating the CA or server key.
+if ! openssl verify -CAfile "$CERT_DIR/ca.pem" -verify_hostname server "$CERT_DIR/server-cert.pem" >/dev/null 2>&1; then
+    openssl req -new -key "$CERT_DIR/server-key.pem" -subj "/CN=server" |
+        openssl x509 -req -days 3650 -CA "$CERT_DIR/ca.pem" -CAkey "$CERT_DIR/ca-key.pem" \
+            -CAcreateserial -extfile <(echo 'subjectAltName=DNS:server') -out "$CERT_DIR/server-cert.pem.new"
+    openssl verify -CAfile "$CERT_DIR/ca.pem" -verify_hostname server "$CERT_DIR/server-cert.pem.new"
+    mv "$CERT_DIR/server-cert.pem.new" "$CERT_DIR/server-cert.pem"
     NEED_MARIADB_RESTART=true
 fi
+
+# Use a dedicated drop-in. Debian ships commented ssl-ca examples.
+MARIADB_CNF="/etc/mysql/mariadb.conf.d/50-server.cnf"
+TLS_CONFIG=/etc/mysql/mariadb.conf.d/99-pidoors-tls.cnf
+cat > "$TLS_CONFIG.new" <<EOF
+[mysqld]
+ssl-ca=$CERT_DIR/ca.pem
+ssl-cert=$CERT_DIR/server-cert.pem
+ssl-key=$CERT_DIR/server-key.pem
+EOF
+if ! cmp -s "$TLS_CONFIG.new" "$TLS_CONFIG"; then
+    mv "$TLS_CONFIG.new" "$TLS_CONFIG"
+    NEED_MARIADB_RESTART=true
+else
+    rm -f "$TLS_CONFIG.new"
+fi
+install -m 644 "$CERT_DIR/ca.pem" /run/pidoors-trust/ca.pem
 if [ -f "$MARIADB_CNF" ] && grep -q "^bind-address\s*=\s*127.0.0.1" "$MARIADB_CNF"; then
     sed -i 's/^bind-address\s*=\s*127.0.0.1/bind-address = 0.0.0.0/' "$MARIADB_CNF"
     NEED_MARIADB_RESTART=true
@@ -338,6 +358,10 @@ fi
 cp "$WEB_ROOT/includes/config.php.example" "$WEB_ROOT/includes/config.php"
 sed -i "s/'sqlpass' => ''/'sqlpass' => '$DB_PASS'/g" "$WEB_ROOT/includes/config.php"
 sed -i "s|'url' => 'http://localhost'|'url' => 'https://localhost'|g" "$WEB_ROOT/includes/config.php"
+if [ -n "${ENROLLMENT_TOKEN:-}" ]; then
+    [[ "$ENROLLMENT_TOKEN" =~ ^[a-zA-Z0-9]+$ ]] || { log "Invalid enrollment token format"; exit 1; }
+    sed -i "s/'enrollment_token' => ''/'enrollment_token' => '$ENROLLMENT_TOKEN'/" "$WEB_ROOT/includes/config.php"
+fi
 chmod 640 "$WEB_ROOT/includes/config.php"
 chown www-data:www-data "$WEB_ROOT/includes/config.php"
 chown -R www-data:www-data "$WEB_ROOT"
