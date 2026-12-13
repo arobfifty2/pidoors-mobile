@@ -1,11 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { AppState, StatusBar } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { AppState } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { NativeAdapter } from './src/native';
 import { Session } from './src/session';
 import { Dashboard } from './src/Dashboard';
 
+import { Mobile } from './src/Mobile';
+import { createSimulator } from './src/management';
+
 export default function App() {
+  const [management] = useState(createSimulator);
+  return <SafeAreaProvider>
+    <Mobile management={management} diagnostics={<Diagnostics />} />
+  </SafeAreaProvider>;
+}
+
+function Diagnostics() {
   const [adapter] = useState(() => new NativeAdapter());
   const [session] = useState(() => new Session(adapter));
   useEffect(() => {
@@ -14,10 +24,5 @@ export default function App() {
     });
     return () => { sub.remove(); session.reset(); adapter.dispose(); };
   }, [adapter, session]);
-  return <SafeAreaProvider>
-    <StatusBar barStyle="dark-content" />
-    <SafeAreaView style={{ flex: 1, backgroundColor: '#F3F6FA' }}>
-      <Dashboard session={session} />
-    </SafeAreaView>
-  </SafeAreaProvider>;
+  return <Dashboard session={session} />;
 }

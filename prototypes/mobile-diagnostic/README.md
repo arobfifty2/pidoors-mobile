@@ -1,12 +1,14 @@
-# PiDoors Mobile · M3 BLE diagnostic
+# PiDoors Mobile · M4 simulation
 
-Standalone Expo / React Native, iOS and Android. Foreground only. The only writable operations are HELLO and PING. No credentials, login, biometrics, database, access decision, physical outputs, analytics or persistent application history.
+Explore a fictional credential, three virtual doors and five example events without Bluetooth, a server or a physical reader. The simulation never makes access decisions. The separate M3 diagnostic remains available in **Settings → BLE diagnostics**.
 
-![Web-rendered previews with a simulated Bluetooth adapter](preview.png)
+![Home, Credential and Activity rendered on the web using sample records](preview-m4.png)
+
+See [M4 milestones and acceptance tests](MILESTONES.md). For a personal iPhone use the [Intel runner and USB signing guide](IOS-SIDELOAD.md). The home screen icon is named **PiDoors Sim** to distinguish this build from M3.
 
 ## What you need
 
-- A physical Bluetooth LE phone and the isolated [PR #2 diagnostic peripheral](https://github.com/arobfifty2/pidoors-mobile/tree/5a9b4e23fe4e99635d0e955c52fa19278fe357b6/prototypes/ble-lab). The peripheral is on a separate branch. Do not run the PiDoors installer. Do not attach door hardware or connect production services.
+- For optional diagnostics only, a physical Bluetooth LE phone and the isolated [PR #2 diagnostic peripheral](https://github.com/arobfifty2/pidoors-mobile/tree/5a9b4e23fe4e99635d0e955c52fa19278fe357b6/prototypes/ble-lab). The peripheral is on a separate branch. Do not run the PiDoors installer. Do not attach door hardware or connect production services.
 - Node 22.24.0 and npm 10.9.9 were used locally. Use a supported Node 22 LTS patch at least 22.13 with npm and Git. Dependencies are locked, including Expo SDK 58, React Native 0.88.2, React 19.3.0, react-native-ble-plx 3.5.1, safe-area-context, SVG and expo-dev-client.
 - [The BLE library requires native code](https://github.com/dotintent/react-native-ble-plx). Expo Go and a web browser cannot exercise this adapter. Native SDK and phone compatibility still need a real build. Use a unique app identifier you control if the sample identifier in app.json is unavailable. Keep the same identifier for later builds.
 
@@ -24,7 +26,7 @@ The following commands are for the operator. Cloud builds upload project source 
 
 ### 1. Prepare an isolated app directory
 
-Extract the standalone M3 ZIP into a new folder outside any existing Git repository. Alternatively, from a local checkout of the M3 feature branch, copy only this directory to a new empty folder outside the PiDoors repository. In PowerShell open that folder, the one containing package.json.
+From a local checkout of the M4 feature branch, copy only this directory to a new empty folder outside the PiDoors repository. In PowerShell open that folder, the one containing package.json.
 
 ```powershell
 node --version
@@ -39,7 +41,7 @@ git status --short
 Review the staged list. It should contain only this app, its preview, tests, lockfile and documentation. No secrets or node_modules. Use an existing Git author identity or configure one locally, then:
 
 ```powershell
-git commit -m "Prepare isolated M3 lab build"
+git commit -m "Prepare isolated M4 lab build"
 npx.cmd --yes eas-cli@latest login
 npx.cmd --yes eas-cli@latest init
 npx.cmd --yes eas-cli@latest device:create
@@ -79,7 +81,7 @@ Use the same isolated source and Expo setup. No Apple membership or iOS device r
 ## Phone validation
 
 1. Disconnect nRF Connect. Start a fresh session in the PR #2 lab folder on the isolated peripheral with `python3 ble_lab.py --adapter hci0 --seconds 300`. Wait for the advertising log. A fresh session matters because replies persist across connections.
-2. Open PiDoors Mobile and tap **Scan for devices**. Allow Bluetooth. Only devices advertising service `7ae40001-b6ec-4afb-95ce-a287f25e9e35` are requested. Select **PD-Lab → Connect**. A missing broadcast name may appear as Lab peripheral. Test one known peripheral at a time.
+2. Open PiDoors Sim → Settings → BLE diagnostics and tap **Scan for devices**. Allow Bluetooth. Only devices advertising service `7ae40001-b6ec-4afb-95ce-a287f25e9e35` are requested. Select **PD-Lab → Connect**. A missing broadcast name may appear as Lab peripheral. Test one known peripheral at a time.
 3. Check **Connected** and the initial **READY** result. Tap **HELLO** and expect **WORLD**. Tap **PING** and expect **PONG**. Tap **Read** and expect PONG again. A check mark means the app received a recognized read or the expected reply. The protocol has no transaction identifier. A matching value alone does not establish who wrote it.
 4. Tap **Disconnect**, rescan and reconnect within the same session. Expect the last value. To exercise recovery, let a short peripheral session expire. The app attempts two reconnects after an unexpected drop, without repeating a write. If still offline, restart the lab process, then tap **Reconnect** or **Scan again**. A fresh peripheral session should return READY.
 5. Backgrounding resets the local session. Return to the foreground, scan manually, then disconnect. Stop the peripheral with Ctrl+C. Stop Metro with Ctrl+C if used. Delete the test app when finished. Record versions and outcomes without identifiers or raw logs.
@@ -89,5 +91,5 @@ Use the same isolated source and Expo setup. No Apple membership or iOS device r
 - src/session.ts is a platform-neutral state machine. The adapter exposes discovery, connect, disconnect, typed reads and fixed writes. A new adapter must implement the same contract without assuming a Pi, Wiegand or BlueZ.
 - src/native.ts provides the central role via BLE PLX, requests permissions on demand, verifies characteristic `7ae40002-b6ec-4afb-95ce-a287f25e9e35` and maps fixed Base64 values. src/Dashboard.tsx renders controls and the eight latest operations in memory.
 - Scan lasts 12 seconds after initialization. Connection and exchange deadlines are 12 and 6 seconds respectively. The automatic recovery budget per manual connection is two retries after 1 and 2.5 seconds. Invalid replies or uncertain writes require manual recovery. The shared mailbox is public. Device names and signal readings are diagnostic hints only.
-- Tests use a mock adapter. The preview uses the real dashboard and session through a web renderer and simulated BLE. Timing and signal readings in the preview are illustrative. Native compilation, signing, radio behavior, recovery on physical phones, performance and long-term reliability remain unverified.
+- Tests use a mock adapter. See [M3 evidence and M4 gaps](MILESTONES.md) and the [original diagnostic preview](preview.png).
 - Review upstream license clarification and all dependency notices before derivative integration or distribution. This is an independent lab prototype. No existing service or access-control policy has changed.
