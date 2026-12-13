@@ -1,0 +1,54 @@
+name: iOS lab IPA
+"on":
+  workflow_dispatch:
+    inputs:
+      approved:
+        description: I reviewed this ref and approved the estimated Actions usage
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: inputs.approved && github.ref == 'refs/heads/feature/m3-mobile-diagnostic'
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: prototypes/mobile-diagnostic
+        shell: bash
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      EXPO_NO_TELEMETRY: '1'
+      COCOAPODS_DISABLE_STATS: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+      - name: Verify toolchain and diagnostic dependencies
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          test "$(xcodebuild -version | tail -1)" = "Build version 17F113"
+          test "$(pod --version)" = 1.17.0
+          test "$(npm --version)" = 10.9.9
+          npm ci --no-audit --no-fund
+          npx --no-install expo install --check
+          npm run typecheck
+          npm test
+      - name: Build and check unsigned device package
+        run: bash scripts/ios-lab.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: PiDoors-Mobile-iOS-${{ github.sha }}
+          path: prototypes/mobile-diagnostic/PiDoors-Mobile-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
