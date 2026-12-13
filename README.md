@@ -100,7 +100,7 @@ PiDoors is a complete, industrial-grade access control system built on Raspberry
 
 ### Updates
 - One-click server updates from the web UI
-- Remote controller updates via heartbeat signaling
+- Automatic controller updates disabled in this fork
 - Pre-flight checks prevent partial updates
 - Actionable error messages on failure
 - Version tracking across all doors and server
@@ -127,6 +127,8 @@ PiDoors is a complete, industrial-grade access control system built on Raspberry
 
 ## Quick Start
 
+**Fork installation:** [Provision the controller CA before installing, or follow the offline 0.4.11 transition](docs/controller-tls.md). Automatic controller updates are disabled.
+
 ### Prerequisites
 
 - Raspberry Pi 3B+ or newer (Pi 4 recommended for server)
@@ -139,11 +141,12 @@ PiDoors is a complete, industrial-grade access control system built on Raspberry
 
 ```bash
 # Download PiDoors
-git clone https://github.com/sybethiesant/pidoors.git
-cd pidoors
+git clone https://github.com/arobfifty2/pidoors-mobile.git
+cd pidoors-mobile
+# Check out the reviewed fork revision before installing.
 
 # Run installer as root
-sudo ./install.sh
+sudo bash install.sh
 ```
 
 The installer presents three installation modes:
@@ -640,20 +643,7 @@ sudo /usr/local/bin/pidoors-backup.sh
 
 ### Update PiDoors
 
-**Via Web UI (Recommended):**
-1. Go to **Updates** in the admin sidebar
-2. Click **Check for Updates** to see the latest release
-3. Click **Update Server** to update the web interface
-4. Use the **Doors** page to push updates to door controllers
-
-**Manual update:**
-```bash
-cd ~/pidoors
-git pull
-sudo cp -r pidoorserv/* /var/www/pidoors/
-sudo systemctl restart nginx
-sudo systemctl restart pidoors  # On door controllers
-```
+Use the [offline controller transition](docs/controller-tls.md) for 0.4.11. Controller update requests are declined. The separate web server updater still tracks upstream and should not be used for this fork.
 
 ### Database Migrations
 
@@ -745,7 +735,7 @@ pidoors/
 ├── pidoors/              # Door controller
 │   ├── pidoors.py        # Main daemon
 │   ├── pidoors.service   # Systemd service
-│   ├── pidoors-update.sh # Self-update script (runs as root via sudo)
+│   ├── pidoors-update.sh # Disabled updater compatibility stub
 │   ├── readers/          # Card reader modules
 │   │   ├── base.py       # Abstract base class
 │   │   ├── wiegand.py    # Wiegand GPIO reader

@@ -39,6 +39,7 @@ services:
     environment:
       # Secrets are sourced from the host environment / .env file. There are
       # NO defaults — server-entrypoint.sh exits non-zero if any are unset.
+      ENROLLMENT_TOKEN: "${ENROLLMENT_TOKEN:-}"
       DB_PASS: "${DB_PASS:?DB_PASS must be set (see .env.example)}"
       DB_ROOT_PASS: "${DB_ROOT_PASS:?DB_ROOT_PASS must be set (see .env.example)}"
       ADMIN_EMAIL: "${ADMIN_EMAIL:?ADMIN_EMAIL must be set (see .env.example)}"
@@ -56,13 +57,13 @@ services:
       - ../VERSION:/src/VERSION:ro
       # Persist database across restarts
       - db_data:/var/lib/mysql
+      - controller_ca:/run/pidoors-trust
     networks:
       - pidoors-net
     healthcheck:
       # Healthy only once Nginx is serving HTTPS. The door service waits on
       # this (condition: service_healthy) so it never races MariaDB/PHP/Nginx.
-      # -k: self-signed cert in this dev rig. --fail: non-2xx/3xx => unhealthy.
-      test: ["CMD-SHELL", "curl -fsk https://localhost:443/ >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS --cacert /run/pidoors-trust/ca.pem https://localhost:443/ >/dev/null || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -84,9 +85,11 @@ services:
         condition: service_healthy
     environment:
       # Same no-default secret policy as the server (door-entrypoint.sh exits
-      # if DB_PASS is unset). The door only needs the DB user password.
+      # if DB_PASS is unset). Enrollment is optional in simulation.
+      ENROLLMENT_TOKEN: "${ENROLLMENT_TOKEN:-}"
       DB_PASS: "${DB_PASS:?DB_PASS must be set (see .env.example)}"
     volumes:
+      - controller_ca:/run/pidoors-trust:ro
       # Source bind-mounted read-only; copied into install paths at startup
       - ../pidoors:/src/pidoors:ro
       - ../VERSION:/src/VERSION:ro
@@ -95,7 +98,7 @@ services:
     healthcheck:
       # The door listens for push notifications on :8443 (TLS). Consider it
       # healthy once that port is accepting TCP connections.
-      test: ["CMD-SHELL", "curl -fsk https://localhost:8443/ >/dev/null 2>&1 || nc -z localhost 8443 || exit 1"]
+      test: ["CMD-SHELL", "/opt/pidoors/venv/bin/python3 -c \"import socket; socket.create_connection(('localhost',8443),2).close()\""]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -103,6 +106,7 @@ services:
 
 volumes:
   db_data:
+  controller_ca:
 
 networks:
   pidoors-net:

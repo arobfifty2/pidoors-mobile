@@ -1,0 +1,21 @@
+# Use explicit profiles rather than distribution-specific OpenSSL defaults.
+[req]
+distinguished_name = dn
+prompt = no
+
+[dn]
+CN = PiDoors CA
+
+[root_ca]
+basicConstraints = critical,CA:TRUE,pathlen:0
+keyUsage = critical,keyCertSign,cRLSign
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid:always
+
+# Keep this section last. Issuers append their validated subjectAltName here.
+[server_leaf]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature,keyEncipherment
+extendedKeyUsage = serverAuth
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid:always

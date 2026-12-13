@@ -14,6 +14,8 @@ set -e
 # Treat unset variables as an error from here on (belt-and-suspenders with the
 # explicit require_secret checks below) so a typo can never silently fall back.
 set -u
+TLS_PROFILE=/etc/pidoors-tls.cnf
+test -s "$TLS_PROFILE" || { echo "Missing TLS profile" >&2; exit 1; }
 
 DB_USER="pidoors"
 
@@ -217,39 +219,44 @@ fi
 NEED_MARIADB_RESTART=false
 
 # ── MariaDB TLS (mirrors install.sh lines 213–258) ──
-if [ ! -f "$CERT_DIR/ca.pem" ]; then
+if [ ! -e "$CERT_DIR/ca.pem" ]; then
+    for pem in ca-key.pem server-key.pem server-cert.pem nginx.key nginx.crt; do
+        if [ -e "$CERT_DIR/$pem" ]; then
+            log "Refusing to overwrite an incomplete TLS volume. See docs/strict-x509.md"
+            exit 1
+        fi
+    done
     log "Generating MariaDB TLS certificates..."
     mkdir -p "$CERT_DIR"
 
     # Generate CA key and cert
-    openssl genrsa 2048 > "$CERT_DIR/ca-key.pem" 2>/dev/null
-    openssl req -new -x509 -nodes -days 3650 \
+    openssl genrsa -out "$CERT_DIR/ca-key.pem" 2048 2>/dev/null
+    openssl req -new -x509 -sha256 -days 3650 -config "$TLS_PROFILE" -extensions root_ca \
         -key "$CERT_DIR/ca-key.pem" \
         -out "$CERT_DIR/ca.pem" \
         -subj "/CN=PiDoors CA" 2>/dev/null
 
     # Generate server key and cert signed by CA
-    openssl genrsa 2048 > "$CERT_DIR/server-key.pem" 2>/dev/null
+    openssl genrsa -out "$CERT_DIR/server-key.pem" 2048 2>/dev/null
     openssl req -new -key "$CERT_DIR/server-key.pem" \
         -out "$CERT_DIR/server-req.pem" \
         -subj "/CN=PiDoors DB Server" 2>/dev/null
-    openssl x509 -req -days 3650 \
+    openssl x509 -req -sha256 -extensions server_leaf -days 3650 -extfile <(cat "$TLS_PROFILE"; echo "subjectAltName=DNS:server") \
         -in "$CERT_DIR/server-req.pem" \
         -CA "$CERT_DIR/ca.pem" \
         -CAkey "$CERT_DIR/ca-key.pem" \
-        -CAcreateserial \
+        -set_serial "0x$(openssl rand -hex 16)" \
         -out "$CERT_DIR/server-cert.pem" 2>/dev/null
 
     # www-data needs read access to ca-key.pem for cert signing API,
-    # and write access to the directory for the ca.srl serial file
     chown mysql:www-data "$CERT_DIR"
-    chmod 770 "$CERT_DIR"
+    chmod 750 "$CERT_DIR"
     chown mysql:mysql "$CERT_DIR"/server-*.pem
     chown mysql:www-data "$CERT_DIR"/ca-key.pem "$CERT_DIR"/ca.pem
     chmod 600 "$CERT_DIR"/server-key.pem
     chmod 640 "$CERT_DIR"/ca-key.pem
     chmod 644 "$CERT_DIR/ca.pem" "$CERT_DIR/server-cert.pem"
-    rm -f "$CERT_DIR/server-req.pem" "$CERT_DIR/ca.srl"
+    rm -f "$CERT_DIR/server-req.pem"
     log "MariaDB TLS certificates generated"
     NEED_MARIADB_RESTART=true
 fi
@@ -257,16 +264,34 @@ fi
 # Ensure CA key is always readable by www-data (fix existing volumes)
 if [ -f "$CERT_DIR/ca-key.pem" ]; then
     chown mysql:www-data "$CERT_DIR" "$CERT_DIR"/ca-key.pem "$CERT_DIR"/ca.pem 2>/dev/null || true
-    chmod 770 "$CERT_DIR" 2>/dev/null || true
+    chmod 750 "$CERT_DIR" 2>/dev/null || true
     chmod 640 "$CERT_DIR"/ca-key.pem 2>/dev/null || true
 fi
 
-# Configure MariaDB TLS + remote access (only on first setup)
+# Never replace certificates in a persistent volume on verification failure.
+test -s "$CERT_DIR/ca-key.pem" && test -s "$CERT_DIR/server-key.pem" || exit 1
+openssl verify -x509_strict -check_ss_sig -purpose sslserver -verify_hostname server \
+    -trusted "$CERT_DIR/ca.pem" "$CERT_DIR/server-cert.pem" || {
+    log "Migrate the existing volume offline. See docs/strict-x509.md"
+    exit 1
+}
+
+# Use a dedicated drop-in. Debian ships commented ssl-ca examples.
 MARIADB_CNF="/etc/mysql/mariadb.conf.d/50-server.cnf"
-if [ -f "$MARIADB_CNF" ] && ! grep -q "ssl-ca" "$MARIADB_CNF"; then
-    sed -i "/^\[mysqld\]/a ssl-ca = ${CERT_DIR}/ca.pem\nssl-cert = ${CERT_DIR}/server-cert.pem\nssl-key = ${CERT_DIR}/server-key.pem" "$MARIADB_CNF"
+TLS_CONFIG=/etc/mysql/mariadb.conf.d/99-pidoors-tls.cnf
+cat > "$TLS_CONFIG.new" <<EOF
+[mysqld]
+ssl-ca=$CERT_DIR/ca.pem
+ssl-cert=$CERT_DIR/server-cert.pem
+ssl-key=$CERT_DIR/server-key.pem
+EOF
+if ! cmp -s "$TLS_CONFIG.new" "$TLS_CONFIG"; then
+    mv "$TLS_CONFIG.new" "$TLS_CONFIG"
     NEED_MARIADB_RESTART=true
+else
+    rm -f "$TLS_CONFIG.new"
 fi
+install -m 644 "$CERT_DIR/ca.pem" /run/pidoors-trust/ca.pem
 if [ -f "$MARIADB_CNF" ] && grep -q "^bind-address\s*=\s*127.0.0.1" "$MARIADB_CNF"; then
     sed -i 's/^bind-address\s*=\s*127.0.0.1/bind-address = 0.0.0.0/' "$MARIADB_CNF"
     NEED_MARIADB_RESTART=true
@@ -286,30 +311,35 @@ fi
 
 # ── Nginx TLS (mirrors install.sh lines 264–314) ──
 # Stored in volume; symlinked to where Nginx expects them
-if [ ! -f "$CERT_DIR/nginx.key" ]; then
+if [ ! -e "$CERT_DIR/nginx.key" ] && [ ! -e "$CERT_DIR/nginx.crt" ]; then
     log "Generating Nginx TLS certificate..."
-    openssl genrsa 2048 > "$CERT_DIR/nginx.key" 2>/dev/null
+    openssl genrsa -out "$CERT_DIR/nginx.key" 2048 2>/dev/null
     openssl req -new -key "$CERT_DIR/nginx.key" \
-        -out /tmp/pidoors-nginx.csr \
+        -out "$CERT_DIR/nginx.csr" \
         -subj "/CN=PiDoors Web" 2>/dev/null
 
-    cat > /tmp/pidoors-nginx-ext.cnf <<SANEOF
+    cat "$TLS_PROFILE" > "$CERT_DIR/nginx-ext.cnf"
+    cat >> "$CERT_DIR/nginx-ext.cnf" <<SANEOF
 subjectAltName = DNS:pidoors,DNS:pidoors.local,DNS:localhost,DNS:server,IP:127.0.0.1
 SANEOF
 
-    openssl x509 -req -days 3650 \
-        -in /tmp/pidoors-nginx.csr \
+    openssl x509 -req -sha256 -extensions server_leaf -days 3650 \
+        -in "$CERT_DIR/nginx.csr" \
         -CA "$CERT_DIR/ca.pem" \
         -CAkey "$CERT_DIR/ca-key.pem" \
-        -CAcreateserial \
+        -set_serial "0x$(openssl rand -hex 16)" \
         -out "$CERT_DIR/nginx.crt" \
-        -extfile /tmp/pidoors-nginx-ext.cnf 2>/dev/null
+        -extfile "$CERT_DIR/nginx-ext.cnf" 2>/dev/null
 
-    rm -f /tmp/pidoors-nginx.csr /tmp/pidoors-nginx-ext.cnf "$CERT_DIR/ca.srl"
+    rm -f "$CERT_DIR/nginx.csr" "$CERT_DIR/nginx-ext.cnf"
     chmod 600 "$CERT_DIR/nginx.key"
     chmod 644 "$CERT_DIR/nginx.crt"
     log "Nginx TLS certificate generated"
 fi
+
+test -s "$CERT_DIR/nginx.key" || exit 1
+openssl verify -x509_strict -purpose sslserver -verify_hostname server \
+    -trusted "$CERT_DIR/ca.pem" "$CERT_DIR/nginx.crt"
 
 # Symlink certs to standard paths Nginx config expects
 mkdir -p /etc/ssl/private /etc/ssl/certs
@@ -338,6 +368,10 @@ fi
 cp "$WEB_ROOT/includes/config.php.example" "$WEB_ROOT/includes/config.php"
 sed -i "s/'sqlpass' => ''/'sqlpass' => '$DB_PASS'/g" "$WEB_ROOT/includes/config.php"
 sed -i "s|'url' => 'http://localhost'|'url' => 'https://localhost'|g" "$WEB_ROOT/includes/config.php"
+if [ -n "${ENROLLMENT_TOKEN:-}" ]; then
+    [[ "$ENROLLMENT_TOKEN" =~ ^[a-zA-Z0-9]+$ ]] || { log "Invalid enrollment token format"; exit 1; }
+    sed -i "s/'enrollment_token' => ''/'enrollment_token' => '$ENROLLMENT_TOKEN'/" "$WEB_ROOT/includes/config.php"
+fi
 chmod 640 "$WEB_ROOT/includes/config.php"
 chown www-data:www-data "$WEB_ROOT/includes/config.php"
 chown -R www-data:www-data "$WEB_ROOT"

@@ -23,6 +23,8 @@ INSTALL_DIR="/opt/pidoors"
 WEB_ROOT="/var/www/pidoors"
 WEB_UI_ROOT="/var/www/pidoors-ui"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+TLS_PROFILE="$SCRIPT_DIR/pidoorserv/includes/tls.cnf"
+test -s "$TLS_PROFILE" || { echo "Missing TLS profile" >&2; exit 1; }
 
 # Read version from VERSION file, fallback to hardcoded
 if [ -f "$SCRIPT_DIR/VERSION" ]; then
@@ -201,6 +203,11 @@ case $INSTALL_TYPE in
     3) INSTALL_SERVER=true;  INSTALL_DOOR=true  ;;
     *) fail "Invalid choice"; exit 1 ;;
 esac
+# Fresh installs only. Never regenerate an existing controller's identity.
+if [ "$INSTALL_DOOR" = true ] && { [ -e "$INSTALL_DIR/conf/config.json" ] || [ -e "$INSTALL_DIR/conf/zone.json" ] || [ -e "$INSTALL_DIR/pidoors.py" ]; }; then
+    fail "Existing controller detected. See docs/controller-tls.md for the offline transition."
+    exit 1
+fi
 
 # ──────────────────────────────────────────────
 # System packages
@@ -284,43 +291,52 @@ if [ "$INSTALL_SERVER" = true ]; then
         local CERT_DIR="/etc/mysql/ssl"
         mkdir -p "$CERT_DIR"
 
-        if [ -f "$CERT_DIR/ca.pem" ] && [ -f "$CERT_DIR/server-cert.pem" ]; then
+        local SERVER_IP
+        SERVER_IP=$(hostname -I | awk '{print $1}')
+        if [ -e "$CERT_DIR/ca.pem" ] || [ -e "$CERT_DIR/ca-key.pem" ] || [ -e "$CERT_DIR/server-cert.pem" ] || [ -e "$CERT_DIR/server-key.pem" ]; then
+            for pem in ca.pem ca-key.pem server-cert.pem server-key.pem; do
+                test -s "$CERT_DIR/$pem" || { fail "Incomplete TLS installation. See docs/strict-x509.md"; exit 1; }
+            done
             info "MariaDB TLS certificates already exist, skipping generation"
         else
             info "Generating MariaDB TLS certificates..."
 
             # Generate CA key and cert
-            openssl genrsa 2048 > "$CERT_DIR/ca-key.pem" 2>/dev/null
-            openssl req -new -x509 -nodes -days 3650 \
+            openssl genrsa -out "$CERT_DIR/ca-key.pem" 2048 2>/dev/null
+            openssl req -new -x509 -sha256 -days 3650 -config "$TLS_PROFILE" -extensions root_ca \
                 -key "$CERT_DIR/ca-key.pem" \
                 -out "$CERT_DIR/ca.pem" \
                 -subj "/CN=PiDoors CA" 2>/dev/null
 
             # Generate server key and cert signed by CA (with SAN for IP verification)
-            local SERVER_IP
-            SERVER_IP=$(hostname -I | awk '{print $1}')
-            openssl genrsa 2048 > "$CERT_DIR/server-key.pem" 2>/dev/null
+            openssl genrsa -out "$CERT_DIR/server-key.pem" 2048 2>/dev/null
             openssl req -new -key "$CERT_DIR/server-key.pem" \
                 -out "$CERT_DIR/server-req.pem" \
                 -subj "/CN=PiDoors DB Server" 2>/dev/null
-            echo "subjectAltName = IP:${SERVER_IP},IP:127.0.0.1,DNS:localhost" > "$CERT_DIR/server-ext.cnf"
-            openssl x509 -req -days 3650 \
+            cat "$TLS_PROFILE" > "$CERT_DIR/server-ext.cnf"
+            echo "subjectAltName = IP:${SERVER_IP},IP:127.0.0.1,DNS:localhost" >> "$CERT_DIR/server-ext.cnf"
+            openssl x509 -req -sha256 -extensions server_leaf -days 3650 \
                 -in "$CERT_DIR/server-req.pem" \
                 -CA "$CERT_DIR/ca.pem" \
                 -CAkey "$CERT_DIR/ca-key.pem" \
-                -CAcreateserial \
+                -set_serial "0x$(openssl rand -hex 16)" \
                 -out "$CERT_DIR/server-cert.pem" \
                 -extfile "$CERT_DIR/server-ext.cnf" 2>/dev/null
 
-            rm -f "$CERT_DIR/server-req.pem" "$CERT_DIR/server-ext.cnf" "$CERT_DIR/ca.srl"
+            rm -f "$CERT_DIR/server-req.pem" "$CERT_DIR/server-ext.cnf"
 
             ok "TLS certificates generated"
         fi
 
+        openssl verify -x509_strict -check_ss_sig -purpose sslserver -verify_ip "$SERVER_IP" \
+            -trusted "$CERT_DIR/ca.pem" "$CERT_DIR/server-cert.pem" || {
+            fail "Existing chain is incompatible. See docs/strict-x509.md"
+            exit 1
+        }
         # Always fix permissions (MariaDB package updates can reset ownership)
         # www-data needs read access to ca-key.pem for cert signing API
         chown mysql:www-data "$CERT_DIR"
-        chmod 770 "$CERT_DIR"
+        chmod 750 "$CERT_DIR"
         chown mysql:mysql "$CERT_DIR"/server-*.pem 2>/dev/null || true
         chown mysql:www-data "$CERT_DIR"/ca-key.pem "$CERT_DIR"/ca.pem 2>/dev/null || true
         chmod 600 "$CERT_DIR"/server-key.pem 2>/dev/null || true
@@ -357,7 +373,11 @@ if [ "$INSTALL_SERVER" = true ]; then
     # ── Nginx TLS ──
 
     setup_nginx_tls() {
-        if [ -f "/etc/ssl/certs/pidoors.crt" ] && [ -f "/etc/ssl/private/pidoors.key" ]; then
+        local CERT_DIR="/etc/mysql/ssl"
+        if [ -e /etc/ssl/certs/pidoors.crt ] || [ -e /etc/ssl/private/pidoors.key ]; then
+            test -s /etc/ssl/private/pidoors.key || { fail "Missing Nginx key"; exit 1; }
+            openssl verify -x509_strict -purpose sslserver -verify_ip "$(hostname -I | awk '{print $1}')" \
+                -trusted "$CERT_DIR/ca.pem" /etc/ssl/certs/pidoors.crt
             info "Nginx TLS certificate already exists, skipping generation"
             return
         fi
@@ -376,29 +396,31 @@ if [ "$INSTALL_SERVER" = true ]; then
         SERVER_IP=$(hostname -I | awk '{print $1}')
 
         # Generate key
-        openssl genrsa 2048 > /etc/ssl/private/pidoors.key 2>/dev/null
+        openssl genrsa -out /etc/ssl/private/pidoors.key 2048 2>/dev/null
 
         # Generate CSR
         openssl req -new -key /etc/ssl/private/pidoors.key \
-            -out /tmp/pidoors-nginx.csr \
+            -out "$CERT_DIR/nginx.csr" \
             -subj "/CN=PiDoors Web" 2>/dev/null
 
         # SAN extension file
-        cat > /tmp/pidoors-nginx-ext.cnf <<SANEOF
+        cat "$TLS_PROFILE" > "$CERT_DIR/nginx-ext.cnf"
+        cat >> "$CERT_DIR/nginx-ext.cnf" <<SANEOF
 subjectAltName = IP:${SERVER_IP},DNS:pidoors,DNS:pidoors.local,DNS:localhost,IP:127.0.0.1
 SANEOF
 
         # Sign with CA
-        openssl x509 -req -days 3650 \
-            -in /tmp/pidoors-nginx.csr \
+        openssl x509 -req -sha256 -extensions server_leaf -days 3650 \
+            -in "$CERT_DIR/nginx.csr" \
             -CA "$CA_CERT" \
             -CAkey "$CA_KEY" \
-            -CAcreateserial \
+            -set_serial "0x$(openssl rand -hex 16)" \
             -out /etc/ssl/certs/pidoors.crt \
-            -extfile /tmp/pidoors-nginx-ext.cnf 2>/dev/null
+            -extfile "$CERT_DIR/nginx-ext.cnf" 2>/dev/null
 
-        # Cleanup temp files
-        rm -f /tmp/pidoors-nginx.csr /tmp/pidoors-nginx-ext.cnf /etc/mysql/ssl/ca.srl
+        openssl verify -x509_strict -purpose sslserver -verify_ip "$SERVER_IP" \
+            -trusted "$CA_CERT" /etc/ssl/certs/pidoors.crt
+        rm -f "$CERT_DIR/nginx.csr" "$CERT_DIR/nginx-ext.cnf"
 
         # Permissions
         chmod 600 /etc/ssl/private/pidoors.key
@@ -511,7 +533,7 @@ EOF
     if [ ! -f "$MIGRATION_SQL" ]; then
         fail "database_migration.sql not found in $SCRIPT_DIR"
         fail "This file is required to create the access control tables."
-        fail "Re-clone the repository: git clone https://github.com/sybethiesant/pidoors.git"
+        fail "Re-clone the repository: git clone https://github.com/arobfifty2/pidoors-mobile.git"
         exit 1
     fi
 
@@ -788,7 +810,10 @@ if [ "$INSTALL_DOOR" = true ]; then
         echo "  It lets this controller get a CA-signed certificate so the server can push"
         echo "  commands to it. Leave blank to skip (commands fall back to DB polling)."
         read -p "  Enrollment token (optional): " ENROLL_TOKEN_DOOR
-        ENROLL_TOKEN_DOOR="${ENROLL_TOKEN_DOOR//[^A-Za-z0-9]/}"
+        if [[ "$ENROLL_TOKEN_DOOR" =~ [^A-Za-z0-9] ]]; then
+            fail "Invalid enrollment token format"
+            exit 1
+        fi
     fi
 
     # ── Card reader ──
@@ -895,6 +920,17 @@ if [ "$INSTALL_DOOR" = true ]; then
     # Python venv
     info "Setting up Python environment..."
     mkdir -p "$INSTALL_DIR"/{conf,cache,readers,formats}
+    # Establish trust before enrollment or any database operation.
+    CA_PATH="$INSTALL_DIR/conf/ca.pem"
+    if [ "$INSTALL_SERVER" = true ]; then
+        install -m 600 /etc/mysql/ssl/ca.pem "$CA_PATH"
+    fi
+    if [ ! -s "$CA_PATH" ] || ! openssl verify -CAfile "$CA_PATH" -x509_strict -check_ss_sig "$CA_PATH" >/dev/null; then
+        fail "Provision a trusted CA at $CA_PATH first. See docs/controller-tls.md."
+        exit 1
+    fi
+    chmod 600 "$CA_PATH"
+    test -s "$DOOR_SRC/db_tls.py" || { fail "Missing controller TLS helper"; exit 1; }
     python3 -m venv "$INSTALL_DIR/venv" --system-site-packages
     "$INSTALL_DIR/venv/bin/pip" install --upgrade pip -q
     # Install from requirements.txt if present (preferred), otherwise fall back
@@ -926,7 +962,17 @@ if [ "$INSTALL_DOOR" = true ]; then
     # I2C access for an I2C LCD or PN532 (group only exists on a Pi image)
     getent group i2c > /dev/null 2>&1 && usermod -aG i2c pidoors 2>/dev/null || true
 
-    cp "$DOOR_SRC/pidoors.py" "$INSTALL_DIR/"
+    cp "$DOOR_SRC/db_tls.py" "$INSTALL_DIR/"
+    # Reject a bad CA, identity or login before creating persistent controller state.
+    PIDOORS_DB_PASSWORD="$DB_PASS_DOOR" "$INSTALL_DIR/venv/bin/python3" - \
+        "$INSTALL_DIR" "$CA_PATH" "$DB_HOST" "$DB_USER" "$DB_NAME" <<'PYDB'
+import os, sys
+directory, ca, host, user, database = sys.argv[1:]
+sys.path.insert(0, directory)
+from db_tls import connect_verified
+connect_verified(ca, host=host, user=user, database=database,
+                 password=os.environ['PIDOORS_DB_PASSWORD'], connect_timeout=5).close()
+PYDB
     [ -f "$DOOR_SRC/lcd.py" ] && cp "$DOOR_SRC/lcd.py" "$INSTALL_DIR/"
     [ -d "$DOOR_SRC/readers" ] && cp -r "$DOOR_SRC/readers/"* "$INSTALL_DIR/readers/" 2>/dev/null || true
     [ -d "$DOOR_SRC/formats" ] && cp -r "$DOOR_SRC/formats/"* "$INSTALL_DIR/formats/" 2>/dev/null || true
@@ -944,47 +990,35 @@ if [ "$INSTALL_DOOR" = true ]; then
     LISTEN_PORT=8443
 
     # Generate TLS certificate for push listener
-    # Try CA-signed via server API first, fall back to self-signed
     info "Generating TLS certificate for push listener..."
     CONTROLLER_IP=$(hostname -I | awk '{print $1}')
-    openssl genrsa 2048 > "$INSTALL_DIR/conf/listener.key" 2>/dev/null
+    openssl genrsa -out "$INSTALL_DIR/conf/listener.key" 2048 2>/dev/null
     openssl req -new -key "$INSTALL_DIR/conf/listener.key" \
-        -out /tmp/pidoors-controller.csr \
+        -out "$INSTALL_DIR/conf/listener.csr" \
         -subj "/CN=$DOOR_NAME" 2>/dev/null
 
-    CSR_PEM=$(cat /tmp/pidoors-controller.csr)
-    # Capture curl's exit code explicitly. Under 'set -e' a failed command
-    # substitution in an assignment would abort the script, but this block is
-    # designed to fall back to a self-signed cert when the server is
-    # unreachable. Use 'CURL_EXIT=0; ... || CURL_EXIT=$?' so the real exit code
-    # is preserved without tripping 'set -e'.
-    CURL_EXIT=0
-    SIGN_RESPONSE=$(curl -s -k --max-time 10 "https://$DB_HOST/api/certs/sign" \
-        -H 'Content-Type: application/json' \
-        -d "{\"db_user\":\"$DB_USER\",\"db_pass\":\"$(echo "$DB_PASS_DOOR" | sed 's/"/\\"/g')\",\"csr\":$(echo "$CSR_PEM" | python3 -c 'import sys,json; print(json.dumps(sys.stdin.read()))'),\"door_name\":\"$DOOR_NAME\",\"door_ip\":\"$CONTROLLER_IP\",\"enrollment_token\":\"$ENROLL_TOKEN_DOOR\"}" \
-        2>&1) || CURL_EXIT=$?
-
-    if [ $CURL_EXIT -ne 0 ]; then
-        warn "Could not reach server API for cert signing (curl exit $CURL_EXIT)"
-        SIGN_RESPONSE=""
-    fi
-
-    if [ -n "$SIGN_RESPONSE" ] && echo "$SIGN_RESPONSE" | python3 -c "import sys,json; cert=json.load(sys.stdin)['cert']; open('$INSTALL_DIR/conf/listener.crt','w').write(cert)" 2>/dev/null; then
+    # An empty token explicitly selects polling. Never downgrade failed enrollment.
+    if [ -n "${ENROLL_TOKEN_DOOR:-}" ]; then
+        ENROLL_PASSWORD="$DB_PASS_DOOR" ENROLL_SECRET="$ENROLL_TOKEN_DOOR" \
+            "$INSTALL_DIR/venv/bin/python3" "$DOOR_SRC/enroll.py" "$DB_HOST" "$CA_PATH" "$DB_USER" "$DOOR_NAME" "$CONTROLLER_IP" \
+            "$INSTALL_DIR/conf/listener.csr" "$INSTALL_DIR/conf/listener.crt"
+        openssl verify -x509_strict -purpose sslserver -verify_ip "$CONTROLLER_IP" -trusted "$CA_PATH" "$INSTALL_DIR/conf/listener.crt"
         ok "TLS certificate signed by PiDoors CA"
     else
-        if [ -n "$SIGN_RESPONSE" ]; then
-            warn "CA signing failed: $SIGN_RESPONSE"
-        fi
-        # Fallback to self-signed
-        openssl req -x509 -key "$INSTALL_DIR/conf/listener.key" \
-            -in /tmp/pidoors-controller.csr \
+        # Explicit polling-only setup
+        openssl x509 -req -sha256 -signkey "$INSTALL_DIR/conf/listener.key" \
+            -extensions server_leaf -extfile <(cat "$TLS_PROFILE"; echo "subjectAltName=DNS:$DOOR_NAME,IP:$CONTROLLER_IP") \
+            -in "$INSTALL_DIR/conf/listener.csr" \
             -out "$INSTALL_DIR/conf/listener.crt" \
             -days 3650 > /dev/null 2>&1
+        openssl verify -x509_strict -check_ss_sig -purpose sslserver -verify_ip "$CONTROLLER_IP" \
+            -trusted "$INSTALL_DIR/conf/listener.crt" "$INSTALL_DIR/conf/listener.crt"
         warn "TLS certificate is self-signed (push status checks may not work)"
-        info "To fix: re-run install or manually request a CA-signed cert via the server API"
+        info "To enable push, provision a CA-signed listener certificate"
     fi
-    rm -f /tmp/pidoors-controller.csr
+    rm -f "$INSTALL_DIR/conf/listener.csr"
 
+    cp "$DOOR_SRC/pidoors.py" "$INSTALL_DIR/"
     # Write config.json
     cat > "$INSTALL_DIR/conf/config.json" <<EOF
 {
@@ -1013,19 +1047,6 @@ EOF
 EOF
     ok "Zone file written"
 
-    # Download CA cert from server for TLS database connections
-    # Try HTTPS first (with -k since CA is what we're downloading), fall back to HTTP
-    info "Downloading database TLS certificate..."
-    if curl -sf -k "https://$DB_HOST/ca.pem" -o "$INSTALL_DIR/conf/ca.pem" 2>/dev/null || \
-       curl -sf "http://$DB_HOST/ca.pem" -o "$INSTALL_DIR/conf/ca.pem" 2>/dev/null; then
-        chown pidoors:pidoors "$INSTALL_DIR/conf/ca.pem"
-        chmod 600 "$INSTALL_DIR/conf/ca.pem"
-        ok "TLS certificate downloaded — database connections will be encrypted"
-    else
-        warn "Could not download CA certificate from server"
-        warn "Database connections will be unencrypted. You can add TLS later by placing ca.pem in $INSTALL_DIR/conf/"
-    fi
-
     # Permissions
     chown -R pidoors:pidoors "$INSTALL_DIR"
     chmod +x "$INSTALL_DIR/pidoors.py"
@@ -1034,21 +1055,19 @@ EOF
     chmod 600 "$INSTALL_DIR/conf/listener.key" 2>/dev/null || true
     chmod 644 "$INSTALL_DIR/conf/listener.crt" 2>/dev/null || true
 
-    # Root-own the update script (sudoers entry allows pidoors user to run it as root)
+    # Retain the disabled updater for compatibility.
     chown root:root "$INSTALL_DIR/pidoors-update.sh" 2>/dev/null || true
     chmod 755 "$INSTALL_DIR/pidoors-update.sh" 2>/dev/null || true
     ok "Permissions set"
 
-    # Add sudoers entry for update script (allows pidoors user to run update as root)
+    # Only the controller restart used after a rename is needed.
     SUDOERS_FILE="/etc/sudoers.d/pidoors-update"
     cat > "$SUDOERS_FILE" <<SUDOEOF
-pidoors ALL=(ALL) NOPASSWD: $INSTALL_DIR/pidoors-update.sh
-pidoors ALL=(ALL) NOPASSWD: /usr/bin/systemd-run
 pidoors ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart pidoors
 pidoors ALL=(ALL) NOPASSWD: /bin/systemctl restart pidoors
 SUDOEOF
     chmod 440 "$SUDOERS_FILE"
-    ok "Sudoers entry for self-update configured"
+    ok "Controller restart permissions configured"
 
     # Systemd service
     if [ -f "$DOOR_SRC/pidoors.service" ]; then
@@ -1082,8 +1101,7 @@ WantedBy=multi-user.target
 EOF
     fi
     systemctl daemon-reload
-    systemctl enable pidoors.service > /dev/null 2>&1
-    ok "Systemd service installed and enabled"
+    ok "Systemd service installed"
 
     # Open firewall port for push listener
     if command -v ufw > /dev/null 2>&1; then
@@ -1097,13 +1115,12 @@ import json, pymysql, os
 cfg = json.load(open('$INSTALL_DIR/conf/config.json'))
 zc = cfg['$DOOR_NAME']
 ca_path = '$INSTALL_DIR/conf/ca.pem'
-kw = dict(host=zc['sqladdr'], user=zc['sqluser'], password=zc['sqlpass'],
-          database=zc['sqldb'], connect_timeout=5)
-if os.path.isfile(ca_path) and os.path.getsize(ca_path) > 0:
-    kw['ssl'] = {'ca': ca_path}
-else:
-    kw['ssl_disabled'] = True
-db = pymysql.connect(**kw)
+import sys
+sys.path.insert(0, '$INSTALL_DIR')
+from db_tls import connect_verified
+db = connect_verified(ca_path, host=zc['sqladdr'], user=zc['sqluser'],
+                      password=zc['sqlpass'], database=zc['sqldb'],
+                      connect_timeout=5)
 c = db.cursor()
 # Update if door exists, insert will happen on first heartbeat if not
 c.execute('UPDATE doors SET api_key = %s, listen_port = %s WHERE name = %s',
@@ -1125,32 +1142,16 @@ try:
         cfg = json.load(f)
     zc = cfg['$DOOR_NAME']
     ca_path = '$INSTALL_DIR/conf/ca.pem'
-    db = None
-    tls_used = False
-    for use_tls in [True, False]:
-        try:
-            kw = dict(host=zc['sqladdr'], user=zc['sqluser'], password=zc['sqlpass'],
-                      database=zc['sqldb'], connect_timeout=5)
-            if use_tls and os.path.isfile(ca_path) and os.path.getsize(ca_path) > 0:
-                kw['ssl'] = {'ca': ca_path}
-            else:
-                kw['ssl_disabled'] = True
-                if use_tls:
-                    continue
-            db = pymysql.connect(**kw)
-            tls_used = use_tls and 'ssl' in kw
-            break
-        except Exception as e:
-            err = str(e).upper()
-            if use_tls and ('SSL' in err or 'CERTIFICATE' in err or 'TLS' in err):
-                continue
-            raise
-    if db is None:
-        raise RuntimeError('Could not connect')
+    import sys
+    sys.path.insert(0, '$INSTALL_DIR')
+    from db_tls import connect_verified
+    db = connect_verified(ca_path, host=zc['sqladdr'], user=zc['sqluser'],
+                          password=zc['sqlpass'], database=zc['sqldb'],
+                          connect_timeout=5)
     cursor = db.cursor()
     cursor.execute('SELECT name, status FROM doors WHERE name = %s', ('$DOOR_NAME',))
     row = cursor.fetchone()
-    mode = 'TLS' if tls_used else 'plain'
+    mode = 'TLS'
     if row:
         print(f'EXISTS:{row[1]}:{mode}')
     else:
@@ -1184,7 +1185,12 @@ except Exception as e:
         echo "    - Ensure firewall allows port 3306 from this machine"
         echo
         warn "Fix the connection, then start the service"
+        exit 1
+    else
+        fail "Unexpected database verification result"
+        exit 1
     fi
+    systemctl enable pidoors.service > /dev/null 2>&1
 
 fi
 
