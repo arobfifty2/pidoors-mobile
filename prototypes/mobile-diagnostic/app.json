@@ -1,0 +1,29 @@
+{
+  "expo": {
+    "name": "PiDoors Mobile",
+    "slug": "pidoors-mobile-lab",
+    "scheme": "pidoors-lab",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "com.arobfifty2.pidoors.lab",
+      "supportsTablet": false
+    },
+    "android": {
+      "package": "com.arobfifty2.pidoors.lab"
+    },
+    "plugins": [
+      "expo-dev-client",
+      [
+        "react-native-ble-plx",
+        {
+          "isBackgroundEnabled": false,
+          "neverForLocation": true,
+          "bluetoothAlwaysPermission": "Use Bluetooth to discover and exchange synthetic messages with your nearby PD-Lab test device."
+        }
+      ]
+    ],
+    "icon": "./assets/icon.png"
+  }
+}
