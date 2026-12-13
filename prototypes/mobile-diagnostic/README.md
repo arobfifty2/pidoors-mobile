@@ -12,7 +12,11 @@ Standalone Expo / React Native, iOS and Android. Foreground only. The only writa
 
 ## Windows to personal iPhone
 
-**Simplest Windows-only route:** use Expo's EAS cloud Build with ad hoc signing. Start with the lab profile for a self-contained app. Use development instead if you want to change JS frequently. Neither profile submits an app to the App Store.
+For personal lab testing use the [unsigned iOS release and Windows sideloading guide](IOS-SIDELOAD.md). It runs without Metro. Skip the EAS steps below for this route.
+
+### Optional signed EAS builds with Apple membership
+
+For a future signed build, use Expo's EAS cloud Build with ad hoc signing. Start with the lab profile for a self-contained app. Use development instead if you want to change JS frequently. Neither profile submits an app to the App Store.
 
 [Apple membership](https://developer.apple.com/programs/enroll/) normally costs US$99 per year or the local equivalent. An authorized existing developer team may cover it. The [Expo Free plan](https://expo.dev/pricing) listed 15 iOS and 15 Android builds at review time. Check availability and current quotas before building. The free [Apple Personal Team](https://developer.apple.com/support/compare-memberships/) option needs Xcode on a Mac and provisioning expires after seven days. Borrowing a compatible Mac is the lower-cost supported option for occasional personal testing if available.
 
