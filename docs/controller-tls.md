@@ -1,5 +1,7 @@
 # Controller TLS and the 0.4.11 transition
 
+For a legacy CA missing Key Usage, follow the [strict X.509 migration](strict-x509.md) before attempting enrollment. A controller code update alone cannot repair a CA.
+
 ## Fresh controller-only installation
 
 Use a reviewed checkout of this fork. The controller needs the **public CA certificate** before the installer runs. The enrollment token is a separate secret and cannot establish trust in the server.
@@ -40,4 +42,4 @@ Automatic controller updates are disabled. The old updater follows upstream and 
 
 ## Docker simulation
 
-Compose publishes only the server's public CA into a dedicated volume mounted read-only by the simulated controller. The database certificate includes DNS name `server`. Existing simulation volumes with a mismatched database leaf are reissued under the existing CA. The optional alphanumeric `ENROLLMENT_TOKEN` must match on both containers. Use disposable credentials only. Rebuild both images together. Do not mount host devices, production volumes or production credentials.
+Compose publishes only the server's public CA into a dedicated volume mounted read-only by the simulated controller. The database certificate includes DNS name `server`. Existing simulation volumes with incompatible certificates stop for offline review. No automatic certificate replacement occurs. The optional alphanumeric `ENROLLMENT_TOKEN` must match on both containers. Use disposable credentials only. Rebuild both images together. Do not mount host devices, production volumes or production credentials.
