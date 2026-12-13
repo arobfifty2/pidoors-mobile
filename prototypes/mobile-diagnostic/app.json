@@ -1,17 +1,17 @@
 {
   "expo": {
-    "name": "PiDoors Mobile",
-    "slug": "pidoors-mobile-lab",
-    "scheme": "pidoors-lab",
+    "name": "PiDoors Sim",
+    "slug": "pidoors-mobile-simulation",
+    "scheme": "pidoors-simulation",
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "ios": {
-      "bundleIdentifier": "com.arobfifty2.pidoors.lab",
+      "bundleIdentifier": "com.arobfifty2.pidoors.simulation",
       "supportsTablet": false
     },
     "android": {
-      "package": "com.arobfifty2.pidoors.lab"
+      "package": "com.arobfifty2.pidoors.simulation"
     },
     "plugins": [
       "expo-dev-client",
