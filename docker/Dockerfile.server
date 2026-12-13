@@ -21,6 +21,7 @@ RUN apt-get update -qq && \
 RUN mkdir -p /var/www/pidoors /var/www/pidoors-ui /var/backups/pidoors && \
     chown -R www-data:www-data /var/www/pidoors /var/www/pidoors-ui /var/backups/pidoors
 
+COPY pidoorserv/includes/tls.cnf /etc/pidoors-tls.cnf
 COPY docker/server-entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 

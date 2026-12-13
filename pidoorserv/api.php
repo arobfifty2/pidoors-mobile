@@ -2827,24 +2827,34 @@ if ($resource === 'certs' && $id === 'sign' && $method === 'POST') {
     if (!empty($door_ip)) {
         $san_entries .= ",IP:{$door_ip}";
     }
-    file_put_contents($ext_tmp, $san_entries);
+    $profile = file_get_contents(__DIR__ . '/includes/tls.cnf');
+    if ($profile === false || file_put_contents($ext_tmp, $profile . "\n" . $san_entries . "\n") === false) {
+        @unlink($csr_tmp);
+        @unlink($cert_tmp);
+        @unlink($ext_tmp);
+        json_error('Certificate profile unavailable', 500);
+    }
 
-    // Sign with CA — use temp serial file to avoid needing write access to /etc/mysql/ssl/
-    $serial_tmp = tempnam(sys_get_temp_dir(), 'pidoors_serial_');
-    file_put_contents($serial_tmp, dechex(time()) . "\n");
     // Lifetime shortened from 10y to 2y (730 days) to limit blast radius if a
     // controller key is compromised and force periodic re-enrollment.
     $cmd = sprintf(
-        'openssl x509 -req -days 730 -in %s -CA %s -CAkey %s -CAserial %s -out %s -extfile %s 2>&1',
+        'openssl x509 -req -sha256 -extensions server_leaf -days 730 -in %s -CA %s -CAkey %s -set_serial %s -out %s -extfile %s 2>&1',
         escapeshellarg($csr_tmp),
         escapeshellarg($ca_cert),
         escapeshellarg($ca_key),
-        escapeshellarg($serial_tmp),
+        escapeshellarg('0x' . bin2hex(random_bytes(16))),
         escapeshellarg($cert_tmp),
         escapeshellarg($ext_tmp)
     );
     exec($cmd, $output, $return_code);
 
+    if ($return_code === 0) {
+        $identity = $door_ip !== '' ? '-verify_ip ' . escapeshellarg($door_ip)
+                                    : '-verify_hostname ' . escapeshellarg($door_name);
+        exec('openssl verify -x509_strict -purpose sslserver ' . $identity .
+             ' -trusted ' . escapeshellarg($ca_cert) . ' ' . escapeshellarg($cert_tmp) . ' 2>&1',
+             $output, $return_code);
+    }
     $signed_cert = '';
     if ($return_code === 0 && file_exists($cert_tmp)) {
         $signed_cert = file_get_contents($cert_tmp);
@@ -2854,7 +2864,6 @@ if ($resource === 'certs' && $id === 'sign' && $method === 'POST') {
     @unlink($csr_tmp);
     @unlink($cert_tmp);
     @unlink($ext_tmp);
-    @unlink($serial_tmp);
 
     if (empty($signed_cert) || strpos($signed_cert, '-----BEGIN CERTIFICATE-----') === false) {
         try { log_security_event($pdo, 'cert_sign_failed', null, "Cert signing failed for '$door_name' from " . ($_SERVER['REMOTE_ADDR'] ?? 'unknown')); } catch (Exception $e) {}

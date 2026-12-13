@@ -25,6 +25,7 @@ RUN python3 -m venv /opt/pidoors/venv --system-site-packages && \
 # Bake in mock GPIO (replaces rpi-lgpio on real Pi)
 COPY docker/mock_gpio.py /opt/pidoors/mock_gpio.py
 
+COPY pidoorserv/includes/tls.cnf /etc/pidoors-tls.cnf
 COPY docker/door-entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 

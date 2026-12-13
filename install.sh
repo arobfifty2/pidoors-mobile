@@ -23,6 +23,8 @@ INSTALL_DIR="/opt/pidoors"
 WEB_ROOT="/var/www/pidoors"
 WEB_UI_ROOT="/var/www/pidoors-ui"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+TLS_PROFILE="$SCRIPT_DIR/pidoorserv/includes/tls.cnf"
+test -s "$TLS_PROFILE" || { echo "Missing TLS profile" >&2; exit 1; }
 
 # Read version from VERSION file, fallback to hardcoded
 if [ -f "$SCRIPT_DIR/VERSION" ]; then
@@ -289,43 +291,52 @@ if [ "$INSTALL_SERVER" = true ]; then
         local CERT_DIR="/etc/mysql/ssl"
         mkdir -p "$CERT_DIR"
 
-        if [ -f "$CERT_DIR/ca.pem" ] && [ -f "$CERT_DIR/server-cert.pem" ]; then
+        local SERVER_IP
+        SERVER_IP=$(hostname -I | awk '{print $1}')
+        if [ -e "$CERT_DIR/ca.pem" ] || [ -e "$CERT_DIR/ca-key.pem" ] || [ -e "$CERT_DIR/server-cert.pem" ] || [ -e "$CERT_DIR/server-key.pem" ]; then
+            for pem in ca.pem ca-key.pem server-cert.pem server-key.pem; do
+                test -s "$CERT_DIR/$pem" || { fail "Incomplete TLS installation. See docs/strict-x509.md"; exit 1; }
+            done
             info "MariaDB TLS certificates already exist, skipping generation"
         else
             info "Generating MariaDB TLS certificates..."
 
             # Generate CA key and cert
-            openssl genrsa 2048 > "$CERT_DIR/ca-key.pem" 2>/dev/null
-            openssl req -new -x509 -nodes -days 3650 \
+            openssl genrsa -out "$CERT_DIR/ca-key.pem" 2048 2>/dev/null
+            openssl req -new -x509 -sha256 -days 3650 -config "$TLS_PROFILE" -extensions root_ca \
                 -key "$CERT_DIR/ca-key.pem" \
                 -out "$CERT_DIR/ca.pem" \
                 -subj "/CN=PiDoors CA" 2>/dev/null
 
             # Generate server key and cert signed by CA (with SAN for IP verification)
-            local SERVER_IP
-            SERVER_IP=$(hostname -I | awk '{print $1}')
-            openssl genrsa 2048 > "$CERT_DIR/server-key.pem" 2>/dev/null
+            openssl genrsa -out "$CERT_DIR/server-key.pem" 2048 2>/dev/null
             openssl req -new -key "$CERT_DIR/server-key.pem" \
                 -out "$CERT_DIR/server-req.pem" \
                 -subj "/CN=PiDoors DB Server" 2>/dev/null
-            echo "subjectAltName = IP:${SERVER_IP},IP:127.0.0.1,DNS:localhost" > "$CERT_DIR/server-ext.cnf"
-            openssl x509 -req -days 3650 \
+            cat "$TLS_PROFILE" > "$CERT_DIR/server-ext.cnf"
+            echo "subjectAltName = IP:${SERVER_IP},IP:127.0.0.1,DNS:localhost" >> "$CERT_DIR/server-ext.cnf"
+            openssl x509 -req -sha256 -extensions server_leaf -days 3650 \
                 -in "$CERT_DIR/server-req.pem" \
                 -CA "$CERT_DIR/ca.pem" \
                 -CAkey "$CERT_DIR/ca-key.pem" \
-                -CAcreateserial \
+                -set_serial "0x$(openssl rand -hex 16)" \
                 -out "$CERT_DIR/server-cert.pem" \
                 -extfile "$CERT_DIR/server-ext.cnf" 2>/dev/null
 
-            rm -f "$CERT_DIR/server-req.pem" "$CERT_DIR/server-ext.cnf" "$CERT_DIR/ca.srl"
+            rm -f "$CERT_DIR/server-req.pem" "$CERT_DIR/server-ext.cnf"
 
             ok "TLS certificates generated"
         fi
 
+        openssl verify -x509_strict -check_ss_sig -purpose sslserver -verify_ip "$SERVER_IP" \
+            -trusted "$CERT_DIR/ca.pem" "$CERT_DIR/server-cert.pem" || {
+            fail "Existing chain is incompatible. See docs/strict-x509.md"
+            exit 1
+        }
         # Always fix permissions (MariaDB package updates can reset ownership)
         # www-data needs read access to ca-key.pem for cert signing API
         chown mysql:www-data "$CERT_DIR"
-        chmod 770 "$CERT_DIR"
+        chmod 750 "$CERT_DIR"
         chown mysql:mysql "$CERT_DIR"/server-*.pem 2>/dev/null || true
         chown mysql:www-data "$CERT_DIR"/ca-key.pem "$CERT_DIR"/ca.pem 2>/dev/null || true
         chmod 600 "$CERT_DIR"/server-key.pem 2>/dev/null || true
@@ -362,7 +373,11 @@ if [ "$INSTALL_SERVER" = true ]; then
     # ── Nginx TLS ──
 
     setup_nginx_tls() {
-        if [ -f "/etc/ssl/certs/pidoors.crt" ] && [ -f "/etc/ssl/private/pidoors.key" ]; then
+        local CERT_DIR="/etc/mysql/ssl"
+        if [ -e /etc/ssl/certs/pidoors.crt ] || [ -e /etc/ssl/private/pidoors.key ]; then
+            test -s /etc/ssl/private/pidoors.key || { fail "Missing Nginx key"; exit 1; }
+            openssl verify -x509_strict -purpose sslserver -verify_ip "$(hostname -I | awk '{print $1}')" \
+                -trusted "$CERT_DIR/ca.pem" /etc/ssl/certs/pidoors.crt
             info "Nginx TLS certificate already exists, skipping generation"
             return
         fi
@@ -381,29 +396,31 @@ if [ "$INSTALL_SERVER" = true ]; then
         SERVER_IP=$(hostname -I | awk '{print $1}')
 
         # Generate key
-        openssl genrsa 2048 > /etc/ssl/private/pidoors.key 2>/dev/null
+        openssl genrsa -out /etc/ssl/private/pidoors.key 2048 2>/dev/null
 
         # Generate CSR
         openssl req -new -key /etc/ssl/private/pidoors.key \
-            -out /tmp/pidoors-nginx.csr \
+            -out "$CERT_DIR/nginx.csr" \
             -subj "/CN=PiDoors Web" 2>/dev/null
 
         # SAN extension file
-        cat > /tmp/pidoors-nginx-ext.cnf <<SANEOF
+        cat "$TLS_PROFILE" > "$CERT_DIR/nginx-ext.cnf"
+        cat >> "$CERT_DIR/nginx-ext.cnf" <<SANEOF
 subjectAltName = IP:${SERVER_IP},DNS:pidoors,DNS:pidoors.local,DNS:localhost,IP:127.0.0.1
 SANEOF
 
         # Sign with CA
-        openssl x509 -req -days 3650 \
-            -in /tmp/pidoors-nginx.csr \
+        openssl x509 -req -sha256 -extensions server_leaf -days 3650 \
+            -in "$CERT_DIR/nginx.csr" \
             -CA "$CA_CERT" \
             -CAkey "$CA_KEY" \
-            -CAcreateserial \
+            -set_serial "0x$(openssl rand -hex 16)" \
             -out /etc/ssl/certs/pidoors.crt \
-            -extfile /tmp/pidoors-nginx-ext.cnf 2>/dev/null
+            -extfile "$CERT_DIR/nginx-ext.cnf" 2>/dev/null
 
-        # Cleanup temp files
-        rm -f /tmp/pidoors-nginx.csr /tmp/pidoors-nginx-ext.cnf /etc/mysql/ssl/ca.srl
+        openssl verify -x509_strict -purpose sslserver -verify_ip "$SERVER_IP" \
+            -trusted "$CA_CERT" /etc/ssl/certs/pidoors.crt
+        rm -f "$CERT_DIR/nginx.csr" "$CERT_DIR/nginx-ext.cnf"
 
         # Permissions
         chmod 600 /etc/ssl/private/pidoors.key
@@ -908,7 +925,7 @@ if [ "$INSTALL_DOOR" = true ]; then
     if [ "$INSTALL_SERVER" = true ]; then
         install -m 600 /etc/mysql/ssl/ca.pem "$CA_PATH"
     fi
-    if [ ! -s "$CA_PATH" ] || ! openssl verify -CAfile "$CA_PATH" "$CA_PATH" >/dev/null; then
+    if [ ! -s "$CA_PATH" ] || ! openssl verify -CAfile "$CA_PATH" -x509_strict -check_ss_sig "$CA_PATH" >/dev/null; then
         fail "Provision a trusted CA at $CA_PATH first. See docs/controller-tls.md."
         exit 1
     fi
@@ -973,10 +990,9 @@ PYDB
     LISTEN_PORT=8443
 
     # Generate TLS certificate for push listener
-    # Try CA-signed via server API first, fall back to self-signed
     info "Generating TLS certificate for push listener..."
     CONTROLLER_IP=$(hostname -I | awk '{print $1}')
-    openssl genrsa 2048 > "$INSTALL_DIR/conf/listener.key" 2>/dev/null
+    openssl genrsa -out "$INSTALL_DIR/conf/listener.key" 2048 2>/dev/null
     openssl req -new -key "$INSTALL_DIR/conf/listener.key" \
         -out "$INSTALL_DIR/conf/listener.csr" \
         -subj "/CN=$DOOR_NAME" 2>/dev/null
@@ -986,14 +1002,17 @@ PYDB
         ENROLL_PASSWORD="$DB_PASS_DOOR" ENROLL_SECRET="$ENROLL_TOKEN_DOOR" \
             "$INSTALL_DIR/venv/bin/python3" "$DOOR_SRC/enroll.py" "$DB_HOST" "$CA_PATH" "$DB_USER" "$DOOR_NAME" "$CONTROLLER_IP" \
             "$INSTALL_DIR/conf/listener.csr" "$INSTALL_DIR/conf/listener.crt"
-        openssl verify -CAfile "$CA_PATH" "$INSTALL_DIR/conf/listener.crt"
+        openssl verify -x509_strict -purpose sslserver -verify_ip "$CONTROLLER_IP" -trusted "$CA_PATH" "$INSTALL_DIR/conf/listener.crt"
         ok "TLS certificate signed by PiDoors CA"
     else
         # Explicit polling-only setup
-        openssl req -x509 -key "$INSTALL_DIR/conf/listener.key" \
+        openssl x509 -req -sha256 -signkey "$INSTALL_DIR/conf/listener.key" \
+            -extensions server_leaf -extfile <(cat "$TLS_PROFILE"; echo "subjectAltName=DNS:$DOOR_NAME,IP:$CONTROLLER_IP") \
             -in "$INSTALL_DIR/conf/listener.csr" \
             -out "$INSTALL_DIR/conf/listener.crt" \
             -days 3650 > /dev/null 2>&1
+        openssl verify -x509_strict -check_ss_sig -purpose sslserver -verify_ip "$CONTROLLER_IP" \
+            -trusted "$INSTALL_DIR/conf/listener.crt" "$INSTALL_DIR/conf/listener.crt"
         warn "TLS certificate is self-signed (push status checks may not work)"
         info "To enable push, provision a CA-signed listener certificate"
     fi

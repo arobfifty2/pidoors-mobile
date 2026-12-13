@@ -11,6 +11,8 @@
 set -e
 # Fail on unset variables too, so a missing secret can never silently default.
 set -u
+TLS_PROFILE=/etc/pidoors-tls.cnf
+test -s "$TLS_PROFILE" || { echo "Missing TLS profile" >&2; exit 1; }
 
 INSTALL_DIR="/opt/pidoors"
 DOOR_NAME="docker_door"
@@ -42,7 +44,7 @@ mkdir -p "$INSTALL_DIR/conf" "$INSTALL_DIR/cache" "$INSTALL_DIR/readers" "$INSTA
 # Compose starts us after the server is healthy. Only the public CA is shared.
 install -m 600 /run/pidoors-trust/ca.pem "$INSTALL_DIR/conf/ca.pem"
 CA_PATH="$INSTALL_DIR/conf/ca.pem"
-openssl verify -CAfile "$CA_PATH" "$CA_PATH"
+openssl verify -CAfile "$CA_PATH" -x509_strict -check_ss_sig "$CA_PATH"
 cp /src/pidoors/db_tls.py "$INSTALL_DIR/"
 log "Checking verified database connection..."
 "$INSTALL_DIR/venv/bin/python3" -c "
@@ -66,24 +68,28 @@ chmod +x "$INSTALL_DIR/pidoors.py"
 # ──────────────────────────────────────────────
 if true; then
     log "Generating TLS certificate for push listener..."
-    openssl genrsa 2048 > "$INSTALL_DIR/conf/listener.key" 2>/dev/null
+    openssl genrsa -out "$INSTALL_DIR/conf/listener.key" 2048 2>/dev/null
     openssl req -new -key "$INSTALL_DIR/conf/listener.key" \
         -out "$INSTALL_DIR/conf/listener.csr" \
         -subj "/CN=$DOOR_NAME" 2>/dev/null
 
+    CONTROLLER_IP=$(hostname -i | awk '{print $1}')
     # An empty token explicitly selects polling. Never downgrade failed enrollment.
     if [ -n "${ENROLLMENT_TOKEN:-}" ]; then
         ENROLL_PASSWORD="$DB_PASS" ENROLL_SECRET="$ENROLLMENT_TOKEN" \
-            "$INSTALL_DIR/venv/bin/python3" "/src/pidoors/enroll.py" "$DB_HOST" "$CA_PATH" "$DB_USER" "$DOOR_NAME" "$(hostname -i)" \
+            "$INSTALL_DIR/venv/bin/python3" "/src/pidoors/enroll.py" "$DB_HOST" "$CA_PATH" "$DB_USER" "$DOOR_NAME" "$CONTROLLER_IP" \
             "$INSTALL_DIR/conf/listener.csr" "$INSTALL_DIR/conf/listener.crt"
-        openssl verify -CAfile "$CA_PATH" "$INSTALL_DIR/conf/listener.crt"
+        openssl verify -x509_strict -purpose sslserver -verify_ip "$CONTROLLER_IP" -trusted "$CA_PATH" "$INSTALL_DIR/conf/listener.crt"
         log "TLS certificate signed by PiDoors CA"
     else
         # Explicit polling-only setup
-        openssl req -x509 -key "$INSTALL_DIR/conf/listener.key" \
+        openssl x509 -req -sha256 -signkey "$INSTALL_DIR/conf/listener.key" \
+            -extensions server_leaf -extfile <(cat "$TLS_PROFILE"; echo "subjectAltName=DNS:$DOOR_NAME,IP:$CONTROLLER_IP") \
             -in "$INSTALL_DIR/conf/listener.csr" \
             -out "$INSTALL_DIR/conf/listener.crt" \
             -days 3650 > /dev/null 2>&1
+        openssl verify -x509_strict -check_ss_sig -purpose sslserver -verify_ip "$CONTROLLER_IP" \
+            -trusted "$INSTALL_DIR/conf/listener.crt" "$INSTALL_DIR/conf/listener.crt"
         log "TLS certificate generated (self-signed — polling only)"
     fi
     rm -f "$INSTALL_DIR/conf/listener.csr"
