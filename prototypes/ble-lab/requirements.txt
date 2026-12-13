@@ -1,0 +1,2 @@
+# Optional venv alternative to Debian's python3-dbus-next.
+dbus-next==0.2.3
