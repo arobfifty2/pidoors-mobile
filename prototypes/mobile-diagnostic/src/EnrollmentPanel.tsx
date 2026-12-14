@@ -10,6 +10,7 @@ export function EnrollmentPanel({ service, state, theme, admin, done }: Props) {
   const { current, pending, day } = state;
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState(false);
+  const [revoking, setRevoking] = useState(false);
   const title = [s.title, { color: c.ink }];
   const sub = [s.sub, { color: c.muted }];
   const surface = [s.box, { backgroundColor: c.surface }];
@@ -29,7 +30,28 @@ export function EnrollmentPanel({ service, state, theme, admin, done }: Props) {
     </View>
     {!!error && <Text accessibilityRole="alert" style={{ color: c.alert }}>{error}</Text>}
     {admin ? <>
-      <View style={surface}>
+      {current && !confirm && <View style={surface}>
+        <Text style={title}>Card {current.serial} · {current.status}</Text>
+        <Text style={sub}>Issued day {current.issued} · Expires day {current.expires}</Text>
+        {revoking ? <>
+          <Text style={[sub, { color: c.alert }]}>Revocation is permanent for this card.</Text>
+          {action('Confirm revocation', () => { service.revoke(); setRevoking(false); })}
+          {action('Cancel', () => setRevoking(false))}
+        </> : current.status === 'Expired' || current.status === 'Revoked' ?
+          action('Reissue credential', () => { service.reissue(); done(); }, true) : <>
+          {current.status === 'Active' ? action('Suspend credential', service.suspend, true)
+            : action('Reinstate credential', service.reinstate, true)}
+          {action('Revoke credential', () => setRevoking(true))}
+        </>}
+      </View>}
+      {!confirm && !revoking && <View style={surface}>
+        <Text style={title}>Simulation clock</Text>
+        <Text style={sub}>Day {day} · Changes apply only in this session.</Text>
+        {action('Advance one day', () => service.advance(1))}
+        {current && current.expires > day && current.status !== 'Revoked' &&
+          action('Advance to expiration', () => service.advance(current.expires - day))}
+      </View>}
+      {!revoking && <View style={surface}>
         <Text style={title}>Enrollment scenario</Text>
         <Text style={sub}>Start with an empty wallet or restore Alex’s example. Both options reset the simulation to day 1.</Text>
         {confirm ? <>
@@ -40,15 +62,14 @@ export function EnrollmentPanel({ service, state, theme, admin, done }: Props) {
           {action('Start fresh enrollment', () => setConfirm(true), true)}
           {action('Restore Alex demo', () => { service.loadDemo(); done(); })}
         </>}
-      </View>
-      {!current && action('Advance one day', () => service.advance(1))}
+      </View>}
     </> : pending ? <View style={surface}>
-      <Text style={title}>Review invitation</Text>
+      <Text style={title}>{pending.id === 'replacement' ? 'Review replacement' : 'Review invitation'}</Text>
       <Text style={sub}>{pending.organization} · {pending.group}</Text>
       {day < pending.expires ? <>
         <Text style={sub}>Your simulated card lasts 30 days. It has no access privileges.</Text>
-        {action('Confirm enrollment', () => { service.issue(); done(); }, true)}
-      </> : <Text style={{ color: c.alert }}>Invitation expired. Choose another invitation.</Text>}
+        {action(pending.id === 'replacement' ? 'Confirm reissuance' : 'Confirm enrollment', () => { service.issue(); done(); }, true)}
+      </> : <Text style={{ color: c.alert }}>Invitation expired. Cancel and start again.</Text>}
       {action('Cancel enrollment', service.cancel)}
     </View> : <>
       <Text style={sub}>Choose a fictional identity to preview a mobile credential. No personal information is needed.</Text>

@@ -2,10 +2,11 @@
 export type Profile = Readonly<{ holder: string; organization: string; group: string }>;
 export type Invitation = Profile & Readonly<{ id: string; expires: number }>;
 export type Credential = Profile & Readonly<{
-  serial: number; issued: number; expires: number; status: 'Active';
+  serial: number; issued: number; expires: number; status: 'Active' | 'Suspended' | 'Expired' | 'Revoked';
 }>;
 export type Enrollment = Readonly<{
   day: number; pending: Invitation | null; current: Credential | null;
+  retired: readonly Credential[];
 }>;
 export interface EnrollmentService {
   invitations(): readonly Invitation[];
@@ -16,7 +17,13 @@ export interface EnrollmentService {
 export interface SimulationClock {
   advance(days: number): void;
 }
-export interface Simulation extends EnrollmentService, SimulationClock {
+export interface CredentialService {
+  suspend(): void;
+  reinstate(): void;
+  revoke(): void;
+  reissue(): void;
+}
+export interface Simulation extends EnrollmentService, SimulationClock, CredentialService {
   snapshot(): Enrollment;
   subscribe(listener: () => void): () => void;
   reset(): void;
@@ -31,19 +38,26 @@ const invitations: Invitation[] = [
 ];
 function createEnrollment(): Simulation {
   const listeners = new Set<() => void>();
-  let state: Enrollment = Object.freeze({ day: 1, pending: null, current: null });
+  let state: Enrollment = Object.freeze({ day: 1, pending: null, current: null, retired: Object.freeze([]) });
   function update(next: Enrollment) {
     state = Object.freeze(next);
     listeners.forEach(listener => listener());
   }
+  function transition(status: 'Suspended' | 'Active' | 'Revoked') {
+    const { current } = state;
+    const allowed = status === 'Suspended' ? ['Active'] : status === 'Active'
+      ? ['Suspended'] : ['Active', 'Suspended'];
+    if (!current || !allowed.includes(current.status)) throw new Error('Invalid credential transition.');
+    update({ ...state, current: Object.freeze({ ...current, status }) });
+  }
   function issue() {
-    const { pending, day } = state;
+    const { pending, day, retired } = state;
     if (!pending || day >= pending.expires) throw new Error('Select a valid invitation.');
     const { holder, group, organization } = pending;
     const current: Credential = Object.freeze({
-      holder, group, organization, serial: 1, issued: day, expires: day + 30, status: 'Active',
+      holder, group, organization, serial: retired.length + 1, issued: day, expires: day + 30, status: 'Active',
     });
-    update({ day, pending: null, current });
+    update({ day, pending: null, current, retired });
   }
   function begin(id: string) {
     if (state.current || state.pending) throw new Error('Enrollment already started.');
@@ -52,7 +66,7 @@ function createEnrollment(): Simulation {
     update({ ...state, pending: Object.freeze({ ...invite }) });
   }
   function reset() {
-    update({ day: 1, pending: null, current: null });
+    update({ day: 1, pending: null, current: null, retired: Object.freeze([]) });
   }
   function loadDemo() {
     reset();
@@ -68,15 +82,33 @@ function createEnrollment(): Simulation {
     },
     invitations: () => invitations.map(i => ({ ...i })),
     begin, issue, reset, loadDemo,
+    suspend: () => transition('Suspended'),
+    reinstate: () => transition('Active'),
+    revoke: () => transition('Revoked'),
+    reissue() {
+      const { current, day, retired } = state;
+      if (!current || !['Expired', 'Revoked'].includes(current.status) || state.pending)
+        throw new Error('Only a retired card can be replaced.');
+      const { holder, group, organization } = current;
+      const pending = Object.freeze({ id: 'replacement', holder, group, organization, expires: day + 7 });
+      update({ day, current: null, pending, retired: Object.freeze([...retired, current]) });
+    },
     cancel() {
       if (!state.pending) throw new Error('No pending invitation.');
-      update({ ...state, pending: null });
+      if (state.pending.id === 'replacement') {
+        const current = state.retired[state.retired.length - 1];
+        update({ ...state, pending: null, current, retired: Object.freeze(state.retired.slice(0, -1)) });
+      } else update({ ...state, pending: null });
     },
     advance(days) {
       if (!Number.isSafeInteger(days) || days <= 0 || state.day + days > 100000)
         throw new Error('Choose a valid simulation interval.');
-      if (state.current) throw new Error('Reset before testing invitation expiry.');
-      update({ ...state, day: state.day + days });
+      const day = state.day + days;
+      const { current } = state;
+      const expires = current && day >= current.expires &&
+        (current.status === 'Active' || current.status === 'Suspended');
+      update({ ...state, day, current: expires
+        ? Object.freeze({ ...current, status: 'Expired' as const }) : current });
     },
   };
 }

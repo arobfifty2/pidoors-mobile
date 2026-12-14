@@ -7,3 +7,10 @@ The original M4 IPA remains on hold pending Firefox review. This branch does not
 3. Confirm the card updates on both Home and Credential. Activity is a fixed sample day and is unrelated to the selected identity. The original BLE dashboard remains under Settings → BLE diagnostics. Do not use physical door equipment.
 
 Run npm ci, npm test and npm run typecheck from this directory. Keep licensing clarification and independent review as integration and distribution gates.
+
+## M4.4 · Simulation Lab
+
+- Select Settings → Simulation Lab for all administrative actions. Suspend and reinstate a card. Confirm revocation to retire it permanently within the scenario. Only expired or revoked records can be replaced.
+- One simulated day advances only on request. A card expires at the start of its 30th elapsed day even if suspended. Use Advance to expiration for that boundary. Time never reinstates a revoked card.
+- Reissue opens a seven-day replacement invitation. Cancellation restores the old record without changing its status. Confirmation assigns a new sequence number. Credential lists previous cards. The separate Activity tab remains a fixed sample.
+- Resetting the scenario, restoring Alex or restarting the app clears the entire in-memory timeline. No serial identifies a real person or usable credential.
