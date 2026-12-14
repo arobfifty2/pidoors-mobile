@@ -30,7 +30,8 @@ if ($method === 'GET' && $path === '/') {
 }
 if ($method === 'GET' && $path === '/employee.js') {
     header('Content-Type: text/javascript');
-    readfile(__DIR__.'/../../prototypes/mobile-employee/preview-dist/employee.js');
+    $project = getenv('M56_PREVIEW') === '1' ? 'mobile-diagnostic' : 'mobile-employee';
+    readfile(__DIR__."/../../prototypes/$project/preview-dist/employee.js");
     exit;
 }
 if ($path === '/favicon.ico') { http_response_code(204); exit; }

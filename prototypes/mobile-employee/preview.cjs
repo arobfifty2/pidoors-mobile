@@ -10,6 +10,6 @@ const result=buildSync({
   outfile:'preview-dist/employee.js'
 });
 for(const path of Object.keys(result.metafile.inputs)) {
-  if(!path.startsWith('node_modules/') && !['<stdin>','Employee.tsx','theme.ts','client.ts'].includes(path))
+  if(!path.startsWith('node_modules/') && !['<stdin>','Employee.tsx','theme.ts','client.ts','../mobile-diagnostic/src/client.ts'].includes(path))
     throw Error('Unexpected employee entry dependency '+path);
 }

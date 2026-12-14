@@ -1,10 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { AppState } from 'react-native';
+import React, { useState } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { NativeAdapter } from './src/native';
-import { Session } from './src/session';
-import { Dashboard } from './src/Dashboard';
-
+import { Diagnostics } from './src/Diagnostics';
 import { Mobile } from './src/Mobile';
 import { createSimulator } from './src/management';
 
@@ -13,16 +9,4 @@ export default function App() {
   return <SafeAreaProvider>
     <Mobile management={management} diagnostics={<Diagnostics />} />
   </SafeAreaProvider>;
-}
-
-function Diagnostics() {
-  const [adapter] = useState(() => new NativeAdapter());
-  const [session] = useState(() => new Session(adapter));
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', state => {
-      if (state === 'background') session.reset();
-    });
-    return () => { sub.remove(); session.reset(); adapter.dispose(); };
-  }, [adapter, session]);
-  return <Dashboard session={session} />;
 }
