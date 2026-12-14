@@ -71,6 +71,10 @@ export function Mobile({ management, diagnostics }: { management: Management; di
   const heading = [s.heading, { color: c.ink }];
   const label = [s.label, { color: c.ink }];
   const note = [s.note, { color: c.muted }];
+  const indicators = {
+    Active: ['●', mint], Suspended: ['Ⅱ', '#FFCF74'],
+    Revoked: ['×', '#FFB8AF'], Expired: ['◷', '#D3E3EF'],
+  };
   const passView = pass && <View style={s.card}>
     <View style={{ position: 'absolute', right: -65, bottom: -115 }} accessible={false}>
       <Svg width={300} height={340} viewBox="0 0 300 340">
@@ -81,7 +85,10 @@ export function Mobile({ management, diagnostics }: { management: Management; di
     <View style={s.row}>
       <Icon name="logo" color={mint} size={25}/>
       <Text style={[s.label, { color: 'white', flex: 1, marginLeft: 9 }]}>{pass.organization}</Text>
-      <Text style={{ color: mint, fontWeight: '700', fontSize: 13 }}>●  {pass.status}</Text>
+      <Text accessibilityLabel={'Status: ' + pass.status} accessibilityLiveRegion="polite"
+        style={{ color: indicators[pass.status][1], fontWeight: '700', fontSize: 13 }}>
+        {indicators[pass.status][0]}  {pass.status}
+      </Text>
     </View>
     <Text style={s.owner}>{pass.holder}</Text>
     <View style={s.row}>
@@ -132,10 +139,14 @@ export function Mobile({ management, diagnostics }: { management: Management; di
         {passView}
         <Text style={heading}>Credential details</Text>
         <View style={panel}>
-          {[['Organization', pass.organization], ['Group', pass.group], ['Status', pass.status]].map(([key, value]) =>
+          {[['Organization', pass.organization], ['Group', pass.group], ['Status', pass.status], ['Card', String(pass.serial)], ['Valid until', 'Day ' + pass.expires]].map(([key, value]) =>
             <View key={key} style={s.item}><Text style={[note, { flex: 1 }]}>{key}</Text>
               <Text style={[label, { flexShrink: 1 }]}>{value}</Text></View>)}
         </View>
+        {state.retired.length > 0 && <><Text style={heading}>Previous cards</Text>
+          <View style={panel}>{state.retired.map(card => <Text key={card.serial} style={[note, s.item]}>
+            Card {card.serial} · {card.status}
+          </Text>)}</View></>}
         <Text style={[note, s.hint]}>Sample profile only. This card cannot open a door or transmit a credential.</Text>
       </>}
       {tab === 'Activity' && <>
