@@ -25,6 +25,13 @@ try {
     if (isset($sec_rows['password_require_numbers'])) $config['password_require_numbers'] = (bool)(int)$sec_rows['password_require_numbers'];
 } catch (Throwable $e) { /* settings table unavailable — keep config.php values */ }
 
+// PiDoors mobile 0058.1. Employee bearers never open a portal session.
+if (preg_match('~^/api/v1/(?:admin|me)/~D', $_SERVER['REQUEST_URI'] ?? '')) {
+    define('PIDOORS_MOBILE_ROUTE', true);
+    require __DIR__ . '/includes/mobile/routes.php';
+    exit;
+}
+
 secure_session_start($config);
 
 // CORS not needed — same-origin via gateway nginx
