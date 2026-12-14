@@ -127,13 +127,19 @@ class Contract(unittest.TestCase):
             for action in ("reinstate", "suspend", "issue"):
                 with self.assertRaises(ValueError):
                     transition("credential", action, old, "admin")
-            self.assertEqual(transition("credential", "reissue", old, "admin"), "active")
+            self.assertNotIn("reissue", RULES["credential"])
         for old in ("active", "suspended"):
             self.assertEqual(transition("credential", "expire", old, "system", past_due=True), "expired")
         with self.assertRaises(ValueError):
             transition("credential", "reinstate", "suspended", "admin", past_due=True)
         with self.assertRaises(ValueError):
             transition("device", "revoke", "bound", "admin", stale=True)
+
+    def test_employee(self):
+        self.assertEqual(transition("employee", "deactivate", "enabled", "admin"), "disabled")
+        self.assertEqual(transition("employee", "reactivate", "disabled", "admin"), "enabled")
+        with self.assertRaises(ValueError):
+            transition("employee", "reactivate", "enabled", "admin")
 
     def test_policy(self):
         self.assertTrue(eligible())

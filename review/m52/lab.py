@@ -89,7 +89,7 @@ def run(binary_dir, tmp):
     # Require an actual rollback on disconnect in addition to the explicit rollback.
     sql(data, use + """START TRANSACTION;
 UPDATE m52_credentials SET state='suspended',revision=2 WHERE id=62;
-INSERT INTO m52_events VALUES('req-a','panel',1,'credential',62,2,'suspend','active','suspended','2030-01-01','fixture');
+INSERT INTO m52_events VALUES(NULL,'corr-a','credential',61,2,'suspend','active','suspended','2030-01-01','fixture');
 """, "1062")
     sql(data, use + require("(SELECT COUNT(*) FROM m52_credentials WHERE id=62 "
         "AND state='active' AND revision=1)=1 AND (SELECT COUNT(*) FROM m52_events)=2"))

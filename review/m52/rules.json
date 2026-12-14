@@ -82,13 +82,21 @@
       ],
       "expired",
       "system"
-    ],
-    "reissue": [
+    ]
+  },
+  "employee": {
+    "deactivate": [
       [
-        "expired",
-        "revoked"
+        "enabled"
       ],
-      "active",
+      "disabled",
+      "admin"
+    ],
+    "reactivate": [
+      [
+        "disabled"
+      ],
+      "enabled",
       "admin"
     ]
   }

@@ -1,6 +1,6 @@
 -- Lab-only additive DDL. The runner selects its private access schema.
 CREATE TABLE IF NOT EXISTS m52_employees (
-  id INT PRIMARY KEY, label VARCHAR(120) NOT NULL,
+  id INT AUTO_INCREMENT PRIMARY KEY, revision INT UNSIGNED NOT NULL DEFAULT 1, label VARCHAR(120) NOT NULL,
   enabled BOOLEAN NOT NULL DEFAULT TRUE CHECK (enabled IN (0,1))
 ) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS m52_directory_links (
@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS m52_card_links (
   FOREIGN KEY(employee_id) REFERENCES m52_employees(id)
 ) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS m52_enrollments (
-  id INT PRIMARY KEY, employee_id INT NOT NULL,
+  id INT AUTO_INCREMENT PRIMARY KEY, employee_id INT NOT NULL,
   verifier_digest BINARY(32) NOT NULL UNIQUE, expires_at DATETIME NOT NULL,
   state ENUM('pending','accepted','expired','canceled') NOT NULL,
   revision INT UNSIGNED NOT NULL DEFAULT 1,
@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS m52_enrollments (
   FOREIGN KEY(employee_id) REFERENCES m52_employees(id)
 ) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS m52_devices (
-  id INT PRIMARY KEY, employee_id INT NOT NULL, enrollment_id INT NOT NULL UNIQUE,
+  id INT AUTO_INCREMENT PRIMARY KEY, employee_id INT NOT NULL, enrollment_id INT NOT NULL UNIQUE,
   state ENUM('bound','revoked') NOT NULL, revision INT UNSIGNED NOT NULL DEFAULT 1,
   UNIQUE(id,employee_id),
   FOREIGN KEY(enrollment_id,employee_id) REFERENCES m52_enrollments(id,employee_id)
@@ -45,12 +45,21 @@ CREATE TABLE IF NOT EXISTS m52_policy (
   FOREIGN KEY(group_id) REFERENCES access_groups(id) ON DELETE SET NULL,
   FOREIGN KEY(schedule_id) REFERENCES access_schedules(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
-CREATE TABLE IF NOT EXISTS m52_events (
-  request_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS m52_operations (
+  correlation_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
   actor_kind ENUM('panel','employee','system') NOT NULL, actor_id INT NOT NULL,
-  subject_kind ENUM('enrollment','device','credential','policy') NOT NULL,
+  request_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  request_digest BINARY(32) NOT NULL, response_json JSON NOT NULL,
+  occurred_at DATETIME(6) NOT NULL,
+  UNIQUE(actor_kind,actor_id,request_id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS m52_events (
+  event_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  correlation_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  subject_kind ENUM('employee','card_link','enrollment','device','credential','policy') NOT NULL,
   subject_id INT NOT NULL, revision INT UNSIGNED NOT NULL,
   action_name VARCHAR(32) NOT NULL, before_state VARCHAR(24), after_state VARCHAR(24),
   occurred_at DATETIME(6) NOT NULL, reason_code VARCHAR(40) NOT NULL,
-  UNIQUE(subject_kind,subject_id,revision)
+  UNIQUE(subject_kind,subject_id,revision),
+  FOREIGN KEY(correlation_id) REFERENCES m52_operations(correlation_id)
 ) ENGINE=InnoDB;

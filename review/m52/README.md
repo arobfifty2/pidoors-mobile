@@ -4,6 +4,8 @@ Review against develop at a877d70cea0890e5ccc0ec52279a699d9375c472 (0.4.11). The
 
 [API, policy and state contract](API.md) · [Transition matrix](rules.json) · [Lab DDL](proposal.sql) · [Legacy fixtures](legacy.sql) · [Synthetic identities](seed.sql) · [Transaction probes](transactions.sql)
 
+[Review decisions, acceptance criteria and Debian 13 recovery](REVIEW.md)
+
 ## Proposed relationships
 
 ```mermaid
@@ -19,7 +21,8 @@ erDiagram
     ACCESS_GROUPS o|--o{ POLICY : scope
     ACCESS_SCHEDULES o|--o{ POLICY : timing
     ACCESS_SCHEDULES ||--o{ SCHEDULE_WINDOWS : contains
-    USERS ||--o{ EVENTS : "panel actor only"
+    USERS ||--o{ OPERATIONS : "panel actor only"
+    OPERATIONS ||--|{ EVENTS : correlates
 ```
 
 Uppercase names omit the m52_ prefix for proposed tables. USERS is the separate panel store. Its audit edge is logical, never an employee join or cross-database foreign key. Events also support employee and system actors and logical subjects. Existing holidays and door restrictions remain common constraints. Directory links reserve a tenant/object pair for future Entra ID mapping. No network integration. Never match on names, email or coincident IDs.
@@ -53,7 +56,7 @@ Windows, Python 3.13, PHP 8.4.28 CLI, MariaDB 11.8.5 portable. Base source blobs
 
 | Suite | Evidence | Boundary |
 | --- | --- | --- |
-| test_contract.py | 10 tests. Direct doors, JSON/CSV groups, wildcard, absent schedule, legacy TIME, multiple/overnight windows, recurring holiday, admin route markers, roles, duplicate acceptance, lifecycle, revocation and independent sync | Extracted controller helpers, static UI markers and contract oracle only |
+| test_contract.py | 11 tests. Direct doors, JSON/CSV groups, wildcard, absent schedule, legacy TIME, multiple/overnight windows, recurring holiday, admin route markers, roles, duplicate acceptance, lifecycle, revocation and independent sync | Extracted controller helpers, static UI markers and contract oracle only |
 | legacy.php | 6 session/admin/CSRF cases and 2 card lookup forms | Real helper bodies with fake session, CSRF verifier, error responder and PDO. No HTTP traffic |
 | lab.py | 12 checkpoints including 5 expected constraint errors, empty and populated migration, rerun, transaction isolation, failed audit, cold restore, partial DDL and nullable variant | Real local MariaDB. No simultaneous sessions, network, performance or production data |
 
