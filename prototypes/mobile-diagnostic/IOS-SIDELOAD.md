@@ -2,12 +2,15 @@
 
 M4 is a local simulation with optional foreground BLE diagnostics for the isolated PR #2 peripheral. Use synthetic messages only. No Apple account, key, profile, EAS service or signing secret belongs in Actions. Public repository readers can download the artifact. Keep lab data and private configuration out of the app. Licensing clearance remains required for derivative integration or distribution.
 
-## Before approving a run
+## Future manual build · requires separate approval
 
-1. The manual workflow is registered on main. Start a fresh dispatch using the M4 ref below. Rerunning M3 uses its original commit. Leave main and the M3 branch alone.
-2. Verify the branch tip and scripts. Check repository visibility, Actions policy, account billing and [current rates](https://docs.github.com/en/billing/concepts/product-billing/github-actions). Budget one standard macos-26-intel job, roughly 15–35 minutes cold, capped at 45 minutes per attempt. This is an estimate. Public standard runner compute is currently free. Allow for one IPA stored for one day. Check remaining storage and any separate charges before approving. Stop if costs are unclear.
-3. With write access and approval, open Actions → iOS lab IPA → Run workflow. Choose feature/m4-mobile-simulation, check the approval box and click Run workflow. Pushes and pull requests do not start this job. An unchecked box skips the job.
-4. Open the completed run and check the commit. Download PiDoors-Mobile-iOS-<commit> under Artifacts within one day. In Windows Explorer select Extract All on the downloaded ZIP once. Leave the IPA intact. Store M3 and M4 artifacts in separate folders because the IPA filenames match. In the extracted folder run `Get-FileHash .\PiDoors-Mobile-unsigned.ipa -Algorithm SHA256` in PowerShell. Compare with the last hash in the build step, not the outer artifact digest. Stop on mismatch.
+The original M4 installation remains on hold pending Firefox resolution. This candidate never clears that hold. Do not bypass browser or endpoint protections.
+
+1. Have a reviewer approve the exact **integration/m4-enrollment-provenance** commit for one manual build and validation. Check that the tip still equals the approved SHA. Check current billing, signature updates, pinned tools and [public-runner pricing](https://docs.github.com/en/billing/concepts/product-billing/github-actions). Allow one standard Intel macOS job capped at 45 minutes, one Ubuntu job capped at 25 minutes, one day of IPA storage and 14 days of sanitized evidence.
+2. With write access, open [Actions → iOS lab IPA](https://github.com/arobfifty2/pidoors-mobile/actions/workflows/ios-lab.yml). Choose **Run workflow** and select **integration/m4-enrollment-provenance** under **Use workflow from**. Do not select main, another feature branch or Re-run jobs on an existing run.
+3. Verify the checkbox describes both the Intel build and Linux review. Check it only after approval and select **Run workflow** once. Verify the resulting run SHA matches the approved commit. It should show package on macos-26-intel followed by validate on ubuntu-24.04. Do not sign or install the IPA when it first appears.
+4. Review the Linux summary and the separate Lab-evidence artifact with the [review procedure](../../review/m4/README.md). The retained inspector can report HOLD even for expected Expo findings. A human must reconcile each one. Failed, missing or ambiguous checks block installation.
+5. Only after the review and separate authorization for the specific candidate, obtain its PiDoors-Mobile-iOS-<commit> ZIP through normal protected download. Verify the original ZIP SHA-256 with Get-FileHash in PowerShell against GitHub's digest and the Linux report. Extract the outer ZIP once. Verify `Get-FileHash .\PiDoors-Mobile-unsigned.ipa -Algorithm SHA256` against build.json and the validator's calculated inner digest. Stop for any warning, missing evidence or mismatch. Keep each build in a separate folder. Installation uses the existing free-account process below.
 
 ## Install via USB
 
