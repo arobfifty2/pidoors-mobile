@@ -131,7 +131,7 @@ def exercise(admin, ids, employee, pair):
     print("PASS disabled owner and rotated synthetic profile isolation")
 
 
-def main(cmd,env,tmp):
+def main(cmd,env,tmp,browser=HERE/'browser.cjs'):
     mode = sys.argv[3] if len(sys.argv)>3 else "test"
     with LAB["portal"](cmd,env,tmp,mode!="test") as (admin,ids), phone(cmd,env,tmp) as (employee,pair):
         if mode=="test":
@@ -139,7 +139,7 @@ def main(cmd,env,tmp):
         if mode=="--browser":
             # Fresh fixtures allocate employee 3 to the first UI creation.
             payload=dict(host=admin,employee=employee,ticket=(tmp/"ticket").read_text())
-            proc=subprocess.Popen(["node",HERE/"browser.cjs"],stdin=subprocess.PIPE,
+            proc=subprocess.Popen(["node",browser],stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE,text=True)
             try:
                 proc.stdin.write(json.dumps(payload)+"\n")
