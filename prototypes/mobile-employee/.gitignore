@@ -1,0 +1,4 @@
+node_modules/
+.expo/
+preview-dist/
+.env*

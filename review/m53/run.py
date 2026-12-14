@@ -69,7 +69,7 @@ def run(bin_dir, php, tmp, lab=None, *, temporary_cards=False):
                                     "--local-infile=0", f"--socket={tmp / 'db.sock'}"],
                           cwd=tmp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        for _ in range(150):
+        for _ in range(600):  # Allow slow CPU-only Debian guests to finish startup.
             if db.poll() is not None:
                 raise RuntimeError("Private server exited")
             with socket.socket() as sock:
