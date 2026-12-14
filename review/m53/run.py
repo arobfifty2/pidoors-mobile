@@ -14,7 +14,7 @@ FIX = HERE.parent / "m52"
 ROOT = HERE.parents[1]
 
 
-def run(bin_dir, php, tmp):
+def run(bin_dir, php, tmp, lab=None, *, temporary_cards=False):
     ext = ".exe" if os.name == "nt" else ""
     data = tmp / "fixtures"
     init = [bin_dir / ("mariadb-install-db" + ext)]
@@ -41,6 +41,10 @@ def run(bin_dir, php, tmp):
               f"GRANT SELECT(id,active,admin) ON users.users TO {account};",
               f"GRANT SELECT ON access.lab_marker TO {account};",
               f"GRANT SELECT ON access.cards TO {account};"]
+    if temporary_cards:
+        grants.append(f"GRANT CREATE TEMPORARY TABLES ON access.* TO {account};")
+    if lab:
+        grants.append(f"GRANT SELECT ON access.m52_card_links TO {account};")
     for table in ("employees", "devices", "credentials", "enrollments", "operations", "events"):
         rights = "SELECT,INSERT" if table in ("events", "operations") else "SELECT,INSERT,UPDATE"
         grants.append(f"GRANT {rights} ON access.m52_{table} TO {account};")
@@ -75,6 +79,8 @@ def run(bin_dir, php, tmp):
             time.sleep(.05)
         else:
             raise TimeoutError("Private server startup")
+        if lab:
+            return lab(cmd[:-1], env, tmp)
         import runpy
         runpy.run_path(str(HERE / "scenarios.py"))["exercise"](cmd, env)
     finally:

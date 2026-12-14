@@ -1,13 +1,20 @@
 <?php
 declare(strict_types=1);
-if (PHP_SAPI !== 'cli') exit(1);
+if (PHP_SAPI !== 'cli' && !(PHP_SAPI === 'cli-server' && defined('M54_LAB'))) exit(1);
 
-// Test-only inputs. No web entry point, device keys or controller operations.
+// Private lab only. No device keys or controller operations.
 final class Refusal extends RuntimeException {}
 
 final class Simulation
 {
     private array $events = [];
+    private string $reason;
+    public const REASONS = [
+        'create'=>['onboarding'], 'invite'=>['onboarding','replacement'],
+        'cancel'=>['withdrawn'], 'issue'=>['onboarding'], 'suspend'=>['review','lost'],
+        'reinstate'=>['reviewed'], 'revoke'=>['retired','lost'], 'lose'=>['lost','retired'],
+        'reissue'=>['replacement'], 'deactivate'=>['offboarding'], 'reactivate'=>['return'],
+    ];
 
     public function __construct(private PDO $db, private string $now) {}
 
@@ -25,7 +32,7 @@ final class Simulation
 
     private function record(string $type, int $id, int $rev, string $action, ?string $before, string $after): void
     {
-        $this->events[] = [$type, $id, $rev, $action, $before, $after, $this->now, 'fixture'];
+        $this->events[] = [$type, $id, $rev, $action, $before, $after, $this->now, $this->reason];
     }
 
     // All requests acquire panel (when applicable), then employee, then owned resources.
@@ -44,7 +51,7 @@ final class Simulation
         }
         if ($op === 'create') return null;
         $employee = $this->one('SELECT * FROM m52_employees WHERE id=? FOR UPDATE', [$owner]);
-        if (!$employee['enabled'] && $op !== 'reactivate') throw new Refusal('disabled');
+        if (!$employee['enabled'] && $kind !== 'panel') throw new Refusal('disabled');
         return $employee;
     }
 
@@ -59,6 +66,10 @@ final class Simulation
         $this->db->beginTransaction();
         try {
             $employee = $this->authorize($actor, $op, $owner);
+            $this->reason = $actor[0] === 'panel' ? ($request['reason'] ?? '') : 'automatic';
+            if ($actor[0] === 'panel' && !in_array($this->reason, self::REASONS[$op] ?? [], true)) {
+                throw new Refusal('reason');
+            }
             if ($op === 'accept' && (($request['identity'] ?? false) !== true
                 || ($request['binding'] ?? false) !== true || empty($request['fixture']))) {
                 throw new Refusal('proof');
@@ -70,6 +81,8 @@ final class Simulation
                 if (!hash_equals($prior['request_digest'], $digest)) throw new Refusal('key-conflict');
                 $result = json_decode($prior['response_json'], true, flags: JSON_THROW_ON_ERROR);
             } else {
+                // Only an already authorized panel receipt can outlive deactivation.
+                if ($employee && !$employee['enabled'] && $op !== 'reactivate') throw new Refusal('disabled');
                 $result = $this->change($request, $employee);
                 $cid = bin2hex(random_bytes(16));
                 $result['correlation'] = $cid;
@@ -209,6 +222,7 @@ final class Simulation
             if ($device['state'] !== 'bound') throw new Refusal('device');
             $previous = null;
             if ($op === 'reissue') {
+                if (($r['deviceRev'] ?? null) !== $device['revision']) throw new Refusal('stale');
                 $old = $this->owned('credentials',$r['id'],$owner);
                 $this->revision($old,$r);
                 if (!in_array($old['state'],['expired','revoked'],true)) throw new Refusal('state');

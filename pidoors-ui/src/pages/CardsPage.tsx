@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { lazy, Suspense, useState, useMemo, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -189,7 +189,10 @@ function CardFormModal({
   );
 }
 
+const Lab = import.meta.env.MODE === 'm54' ? lazy(() => import('./MobileLab')) : null;
+
 export function CardsPage() {
+  const [tab, setTab] = useState('Physical cards');
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState('');
@@ -264,7 +267,7 @@ export function CardsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Cards</h1>
-        <div className="flex gap-2">
+        {tab === 'Physical cards' && <div className="flex gap-2">
           <a href={getExportUrl()} className="btn btn-outline" download>
             <Download className="h-4 w-4" />
             Export CSV
@@ -273,9 +276,22 @@ export function CardsPage() {
             <Plus className="h-4 w-4" />
             Add Card
           </button>
-        </div>
+        </div>}
       </div>
 
+      {Lab && <div className="space-y-3">
+        <div className="text-sm font-medium text-teal-700 dark:text-teal-300">
+          Isolated simulation · Mobile enforcement off · Physical data read-only in this preview
+        </div>
+        <nav aria-label="Card management" className="flex flex-wrap gap-2">
+          {['Physical cards', 'Mobile credentials', 'Enrollment'].map(name =>
+            <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}
+              className={tab === name ? 'btn bg-teal-700 text-white' : 'btn btn-outline'}>{name}</button>)}
+        </nav>
+      </div>}
+      {Lab && tab !== 'Physical cards' ? <Suspense fallback={<p>Loading…</p>}>
+        <Lab enrollment={tab === 'Enrollment'} />
+      </Suspense> : <>
       {/* Search */}
       <div className="relative max-w-sm">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -394,6 +410,7 @@ export function CardsPage() {
           </div>
         </div>
       )}
+      </>}
     </div>
   );
 }

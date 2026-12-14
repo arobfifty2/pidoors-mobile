@@ -10,6 +10,12 @@ SYSTEM = ["system", 0]
 
 
 def job(key, op, owner=1, rev=1, actor=ADMIN, now=NOW, **fields):
+    if actor == ADMIN:
+        fields.setdefault("reason", {"create":"onboarding","invite":"onboarding","cancel":"withdrawn",
+            "issue":"onboarding","suspend":"review","reinstate":"reviewed","revoke":"retired",
+            "lose":"lost","reissue":"replacement","deactivate":"offboarding","reactivate":"return"}.get(op))
+        if op == "reissue":
+            fields.setdefault("deviceRev", 1)
     return dict(actor=actor, key=key, now=now,
                 request=dict(op=op, owner=owner, rev=rev, **fields))
 
@@ -112,6 +118,7 @@ def exercise(cmd, env):
     assert retired["state"] == "revoked" and row(snapshot(), "devices", 51)["state"] == "bound"
     denied(job("restore", "reinstate", id=61, rev=4), "state")
     denied(job("cross", "reissue", id=61, rev=4, device=receipts[0]["device"], until=END), "missing")
+    denied(job("bad-target", "reissue", id=61, rev=4, device=51, deviceRev=2, until=END), "stale")
     successor = ok(job("replace", "reissue", id=61, rev=4, device=51, until=END))
     assert successor["id"] != 61 and successor["replaces"] == 61
     denied(job("again", "reissue", id=61, rev=4, device=confirmed["device"], until=END), "successor")
@@ -141,6 +148,12 @@ def exercise(cmd, env):
     print("PASS issuance, expiration boundary and invitation cancellation")
     pending = ok(invite(1,"pending"))
     off = ok(job("off","deactivate"))
+    assert ok(job("off","deactivate")) == off
+    assert ok(job("lost","lose",id=52)) == lost
+    denied(job("off","deactivate",rev=2),"key-conflict")
+    denied(job("another","deactivate"),"disabled")
+    assert all(e["reason_code"] == "offboarding" for e in snapshot()["events"]
+               if e["correlation_id"] == off["correlation"])
     denied(winner,"disabled")
     denied(invite(1,"blocked"),"disabled")
     assert row(snapshot(),"enrollments",pending["id"])["state"] == "canceled"
