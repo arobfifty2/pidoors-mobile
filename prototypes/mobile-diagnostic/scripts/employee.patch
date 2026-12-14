@@ -1,0 +1,45 @@
+--- a/security/m4/inventory.py
++++ b/security/m4/inventory.py
+@@ -146,11 +146,12 @@
+             if path == "Info.plist":
+                 info = plistlib.loads(data)
+                 check(info["CFBundleExecutable"] == "PiDoorsSim"
+-                      and info["CFBundleIdentifier"] == "com.arobfifty2.pidoors.simulation"
++                      and info["CFBundleIdentifier"] == "com.arobfifty2.pidoors.employeelab"
+                       and info["CFBundleSupportedPlatforms"] == ["iPhoneOS"])
++                check(info.get("NSLocalNetworkUsageDescription") == "Connect to the isolated PiDoors lab for synthetic enrollment and status updates.")
+                 for key in sorted(info):
+                     if key.endswith("UsageDescription"):
+-                        if key in ("NSBluetoothAlwaysUsageDescription", "NSBluetoothPeripheralUsageDescription"):
++                        if key in ("NSLocalNetworkUsageDescription", "NSBluetoothAlwaysUsageDescription", "NSBluetoothPeripheralUsageDescription"):
+                             emit("Permission " + key)
+                         else:
+                             flags["other usage descriptions"] += 1
+--- a/security/m4/test_inventory.py
++++ b/security/m4/test_inventory.py
+@@ -21,8 +21,9 @@
+         self.out.mkdir()
+         self.files = {
+             inv.APP + "Info.plist": plistlib.dumps(dict(
+-                CFBundleIdentifier="com.arobfifty2.pidoors.simulation",
++                CFBundleIdentifier="com.arobfifty2.pidoors.employeelab",
+                 CFBundleExecutable="PiDoorsSim", CFBundleSupportedPlatforms=["iPhoneOS"],
++                NSLocalNetworkUsageDescription="Connect to the isolated PiDoors lab for synthetic enrollment and status updates.",
+                 NSBluetoothAlwaysUsageDescription="Synthetic")),
+             inv.APP + "PiDoorsSim": struct.pack("<8I", 0xfeedfacf, 0x0100000c, 0, 2, 0, 0, 0, 0),
+             inv.APP + "main.jsbundle": b"test fixture",
+@@ -38,6 +39,14 @@
+             z.writestr(inv.NAME, buf.getvalue())
+         with contextlib.redirect_stdout(self.log):
+             return inv.inspect(self.outer, self.out, override or hashlib.sha256(buf.getvalue()).hexdigest())
++
++    def test_simulation_rejected(self):
++        key = inv.APP + "Info.plist"
++        info = plistlib.loads(self.files[key])
++        info["CFBundleIdentifier"] = "com.arobfifty2.pidoors.simulation"
++        self.files[key] = plistlib.dumps(info)
++        with self.assertRaises(ValueError):
++            self.review()
+ 
+     def test_minimum(self):
+         self.assertFalse(self.review())
