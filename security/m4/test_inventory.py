@@ -74,6 +74,47 @@ class Synthetic(unittest.TestCase):
         self.files[key] = plistlib.dumps(info)
         self.assertTrue(self.review())
 
+
+    def test_identity_does_not_clear_hold(self):
+        def command(cmd, value):
+            payload = value + b"\0" * (8 - len(value) % 8)
+            return struct.pack("<6I", cmd, 24 + len(payload), 24, 0, 0, 0) + payload
+
+        def image(kind, commands):
+            return struct.pack("<8I", 0xfeedfacf, 0x0100000c, 0, kind,
+                               len(commands), sum(map(len, commands)), 0, 0) + b"".join(commands)
+
+        imports = []
+        for ref, name in inv.EXPO_REFS.items():
+            imports.append(command(12, ref))
+            path = inv.APP + f"Frameworks/{name}.framework/{name}"
+            self.files[path] = image(6, [command(13, ref)])
+        self.files[inv.APP + "PiDoorsSim"] = image(2, imports)
+        self.assertTrue(self.review())
+        text = self.log.getvalue()
+        for name in inv.EXPO_RELEASE:
+            self.assertIn("path and install ID match " + name + " -", text)
+            self.assertIn("Exact Expo reference " + name + "\n", text)
+        self.assertEqual(text.count("release digest mismatch"), 4)
+        self.assertIn("source build - no reference", text)
+        self.assertIn("Review unexpected Mach-O 5", text)
+        self.assertIn("Review other library references 5", text)
+
+    def test_no_name_disclosure_or_partial_match(self):
+        path = inv.APP + "Frameworks/ExpoFont.framework/ExpoFont"
+        ident = b"@rpath/ExpoFont.framework/ExpoFont"
+        digest = inv.EXPO_RELEASE["ExpoFont"]
+        with contextlib.redirect_stdout(self.log):
+            inv.describe_expo(1, "private/" + path, 6, [ident], digest)
+            inv.describe_expo(2, path, 2, [ident], digest)
+            inv.describe_expo(3, path, 6, [b"private/" + ident], digest)
+            inv.describe_expo(4, path, 6, [ident, ident], digest)
+            inv.describe_expo(5, path, 6, [], digest)
+        self.assertEqual(self.log.getvalue(), "")
+        with contextlib.redirect_stdout(self.log):
+            inv.describe_expo(6, path, 6, [ident], digest)
+        self.assertIn("ExpoFont - release digest match", self.log.getvalue())
+
     def test_link_table(self):
         lib = b"/usr/lib/libSystem.B.dylib\0"
         size = 24 + len(lib)
