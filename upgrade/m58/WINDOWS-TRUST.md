@@ -1,12 +1,16 @@
-# Windows browser trust · open diagnostic record
+# Windows browser trust · Firefox HTTPS confirmed by operator
 
-The operator reported **Not Secure** on Windows. The server-side checks used an explicit dedicated Web CA, verified the endpoint identity and succeeded. That does not grant trust to another client. The iPhone profile, browser trust and controller MariaDB trust are separate.
+The operator now reports that Firefox trusts the dedicated PiDoors Web CA and HTTPS works. Firefox Developer Tools confirmed HTTP 401 without authentication and HTTP 403 for the authenticated non-admin. No account deactivation is inferred. This closes the reported Firefox access issue for that profile only. It does not establish which trust store changed, system-wide trust, another browser's trust or explicit iPhone consent.
+
+## Earlier observation
+
+The operator previously reported **Not Secure** on Windows. The server-side checks used an explicit dedicated Web CA, verified the endpoint identity and succeeded. That does not grant trust to another client. The iPhone profile, browser trust and controller MariaDB trust are separate.
 
 ## Read-only findings
 
 A local copy of the public PiDoors Web CA certificate was present on the review workstation. It had no private key. Its SHA-256 fingerprint had no matching certificate in either Windows CurrentUser or LocalMachine Trusted Root Certification Authorities store at inspection. The candidate fingerprint is retained in the private operator handoff. This is consistent with missing trust if the browser uses these stores and this is the correct root. Neither assumption has been established. No browser exception, certificate import, live request or server change was made.
 
-## Resolve before claiming browser trust
+## Reference procedure if the warning recurs
 
 1. Record browser, version, profile, actual scheme and host, warning details and exact code. Distinguish plain HTTP, an untrusted issuer, name mismatch, validity errors, an unexpected intermediary and mixed page content. Stop at warnings. Do not enter credentials or continue through an exception.
 2. Compare the browser's public leaf issuer, SAN for the exact IP or DNS name, server purpose, validity, system time and chain with the approved Nginx record. If the issuer differs, stop and investigate. Confirm the public CA SHA-256 over an independent channel with the custodian. A downloaded file name is insufficient.

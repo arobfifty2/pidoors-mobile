@@ -1,6 +1,8 @@
 # Proposed M5.9 · Hardware-independent controller API contract
 
-**Review only. No service, schema, firmware, build, controller test or migration is authorized.** Complete M5.8 sign-off first. This recovers the [Phase 2 controller objective](https://github.com/arobfifty2/pidoors-mobile/blob/c4c22248179d993a553ede71058782f40a7aabbe/docs/ARCHITECTURE.md) and retains M6 as an independent security gate.
+**Status update.** Contract drafting was authorized separately. See the [M5.9 specification](../m59/CONTRACT.md). The original proposal below remains the design baseline. M5.8 gates remain open and block implementation.
+
+**Review only. No service, schema, firmware, build, controller test or migration is authorized.** Complete M5.8 sign-off before implementation. This recovers the [Phase 2 controller objective](https://github.com/arobfifty2/pidoors-mobile/blob/c4c22248179d993a553ede71058782f40a7aabbe/docs/ARCHITECTURE.md) and retains M6 as an independent security gate.
 
 ## Boundary
 
@@ -27,4 +29,4 @@ Track connectivity (unknown, online, stale, offline) separately from synchroniza
 3. Require reviewers to trace every resource to an approved controller, every revision to a source of authority and every retry to an idempotent outcome. A lost connection or invalid response cannot create a successful decision. Show that the same examples fit Linux and constrained adapters without platform fields.
 4. Submit a separate decision for a future offline contract simulator with no SQL or physical interfaces. Require independent M6 review before live integration. Any later transition needs explicit parity evidence, a single active writer and a tested return to the existing controller path. Existing deployment remains the default.
 
-Requested decision now is whether to approve contract drafting only, using registration, health, configuration and synthetic event receipts as the first scope.
+The original decision was to approve contract drafting only, using registration, health, configuration and synthetic event receipts as the first scope.

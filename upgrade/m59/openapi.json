@@ -1,0 +1,875 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "PiDoors synthetic controller contract (review only)",
+    "version": "1.0.0-draft.2",
+    "description": "Synthetic documentation only. CONTRACT.md defines stateful checks and recovery."
+  },
+  "servers": [
+    {
+      "url": "https://management.example.invalid"
+    }
+  ],
+  "security": [
+    {
+      "controllerTLS": []
+    }
+  ],
+  "paths": {
+    "/controller/v1/registrations": {
+      "post": {
+        "operationId": "registrations",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Registration"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Register"
+              }
+            }
+          },
+          "description": "At most 4096 UTF-8 bytes."
+        },
+        "summary": "Register or resume an approved controller"
+      }
+    },
+    "/controller/v1/health": {
+      "put": {
+        "operationId": "health",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Controller-Session",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SessionId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Health"
+              }
+            }
+          },
+          "description": "At most 4096 UTF-8 bytes."
+        },
+        "summary": "Report sequenced health"
+      }
+    },
+    "/controller/v1/config": {
+      "get": {
+        "operationId": "config",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Controller-Session",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SessionId"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string",
+              "pattern": "^\"[a-z0-9-]{1,64}\"$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Config"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "Strong representation identifier",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\"[a-z0-9-]{1,64}\"$"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Unchanged and still valid. No expiry extension.",
+            "headers": {
+              "ETag": {
+                "description": "Strong representation identifier",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "pattern": "^\"[a-z0-9-]{1,64}\"$"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "summary": "Read current scoped configuration"
+      }
+    },
+    "/controller/v1/events": {
+      "post": {
+        "operationId": "events",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Controller-Session",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SessionId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ack"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Batch"
+              }
+            }
+          },
+          "description": "At most 16384 UTF-8 bytes."
+        },
+        "summary": "Submit synthetic events or retrieve matching receipts"
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "controllerTLS": {
+        "type": "mutualTLS"
+      }
+    },
+    "schemas": {
+      "Register": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestId",
+          "bootId",
+          "versions",
+          "capabilities",
+          "maxConfigBytes",
+          "bootGeneration"
+        ],
+        "properties": {
+          "requestId": {
+            "$ref": "#/components/schemas/RequestId"
+          },
+          "bootId": {
+            "$ref": "#/components/schemas/BootId"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9]{1,2}\\.[0-9]{1,2}$"
+            },
+            "minItems": 1,
+            "maxItems": 8,
+            "uniqueItems": true
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "health",
+                "config",
+                "events"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 3,
+            "uniqueItems": true
+          },
+          "maxConfigBytes": {
+            "type": "integer",
+            "minimum": 512,
+            "maximum": 16384
+          },
+          "bootGeneration": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        }
+      },
+      "Registration": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "controllerId",
+          "sessionId",
+          "version",
+          "capabilities",
+          "serverTime"
+        ],
+        "properties": {
+          "controllerId": {
+            "$ref": "#/components/schemas/Reference"
+          },
+          "sessionId": {
+            "$ref": "#/components/schemas/SessionId"
+          },
+          "version": {
+            "type": "string",
+            "enum": [
+              "1.0"
+            ]
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "health",
+                "config",
+                "events"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 3,
+            "uniqueItems": true
+          },
+          "serverTime": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          }
+        }
+      },
+      "Health": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "bootId",
+          "sequence",
+          "appliedRevision",
+          "fault",
+          "lostEvents"
+        ],
+        "properties": {
+          "bootId": {
+            "$ref": "#/components/schemas/BootId"
+          },
+          "sequence": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "appliedRevision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "fault": {
+            "type": "string",
+            "enum": [
+              "none",
+              "clock",
+              "config",
+              "queue"
+            ]
+          },
+          "lostEvents": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
+        }
+      },
+      "Receipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sequence",
+          "desiredRevision",
+          "receivedAt"
+        ],
+        "properties": {
+          "sequence": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "desiredRevision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          }
+        }
+      },
+      "Config": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "version",
+          "controllerId",
+          "revision",
+          "policyRevision",
+          "issuedAt",
+          "expiresAt",
+          "resources"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "enum": [
+              "1.0"
+            ]
+          },
+          "controllerId": {
+            "$ref": "#/components/schemas/Reference"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "policyRevision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "issuedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "resources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Reference"
+            },
+            "minItems": 0,
+            "maxItems": 32,
+            "uniqueItems": true
+          }
+        }
+      },
+      "Event": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "eventId",
+          "resourceId",
+          "revision",
+          "kind",
+          "observedAt"
+        ],
+        "properties": {
+          "eventId": {
+            "$ref": "#/components/schemas/EventId"
+          },
+          "resourceId": {
+            "$ref": "#/components/schemas/Reference"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "synthetic.sample",
+              "synthetic.recovery"
+            ]
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          }
+        }
+      },
+      "Batch": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Event"
+            },
+            "minItems": 1,
+            "maxItems": 16,
+            "uniqueItems": true
+          }
+        }
+      },
+      "Ack": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "acknowledged",
+          "receivedAt"
+        ],
+        "properties": {
+          "acknowledged": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventId"
+            },
+            "minItems": 1,
+            "maxItems": 16,
+            "uniqueItems": true
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$",
+            "description": "Time this batch was processed. Individual original event receipt times never change."
+          }
+        }
+      },
+      "RequestId": {
+        "type": "string",
+        "pattern": "^req-[0-9a-f]{32}$",
+        "minLength": 36,
+        "maxLength": 36
+      },
+      "BootId": {
+        "type": "string",
+        "pattern": "^boot-[0-9a-f]{32}$",
+        "minLength": 37,
+        "maxLength": 37
+      },
+      "SessionId": {
+        "type": "string",
+        "pattern": "^sess-[0-9a-f]{32}$",
+        "minLength": 37,
+        "maxLength": 37
+      },
+      "EventId": {
+        "type": "string",
+        "pattern": "^evt-[0-9a-f]{32}$",
+        "minLength": 36,
+        "maxLength": 36
+      },
+      "TraceId": {
+        "type": "string",
+        "pattern": "^trace-[0-9a-f]{32}$",
+        "minLength": 38,
+        "maxLength": 38
+      },
+      "Reference": {
+        "type": "string",
+        "maxLength": 48,
+        "pattern": "^[a-z][a-z0-9-]{0,47}$"
+      },
+      "Error400": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "correlationId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "invalid"
+            ]
+          },
+          "correlationId": {
+            "$ref": "#/components/schemas/TraceId"
+          }
+        }
+      },
+      "Error403": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "correlationId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "forbidden"
+            ]
+          },
+          "correlationId": {
+            "$ref": "#/components/schemas/TraceId"
+          }
+        }
+      },
+      "Error409": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "correlationId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "session",
+              "conflict"
+            ]
+          },
+          "correlationId": {
+            "$ref": "#/components/schemas/TraceId"
+          }
+        }
+      },
+      "Error412": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "correlationId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "incompatible"
+            ]
+          },
+          "correlationId": {
+            "$ref": "#/components/schemas/TraceId"
+          }
+        }
+      },
+      "Error413": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "correlationId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "too-large"
+            ]
+          },
+          "correlationId": {
+            "$ref": "#/components/schemas/TraceId"
+          }
+        }
+      },
+      "Error415": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "correlationId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "media"
+            ]
+          },
+          "correlationId": {
+            "$ref": "#/components/schemas/TraceId"
+          }
+        }
+      },
+      "Error429": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "correlationId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "rate"
+            ]
+          },
+          "correlationId": {
+            "$ref": "#/components/schemas/TraceId"
+          }
+        }
+      },
+      "Error503": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "correlationId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "unavailable"
+            ]
+          },
+          "correlationId": {
+            "$ref": "#/components/schemas/TraceId"
+          }
+        }
+      }
+    },
+    "responses": {
+      "Error400": {
+        "description": "invalid",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error400"
+            }
+          }
+        }
+      },
+      "Error403": {
+        "description": "forbidden",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error403"
+            }
+          }
+        }
+      },
+      "Error409": {
+        "description": "session or conflict",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error409"
+            }
+          }
+        }
+      },
+      "Error412": {
+        "description": "incompatible",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error412"
+            }
+          }
+        }
+      },
+      "Error413": {
+        "description": "too-large",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error413"
+            }
+          }
+        }
+      },
+      "Error415": {
+        "description": "media",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error415"
+            }
+          }
+        }
+      },
+      "Error429": {
+        "description": "rate",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error429"
+            }
+          }
+        },
+        "headers": {
+          "Retry-After": {
+            "description": "Minimum delay in whole seconds",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            }
+          }
+        }
+      },
+      "Error503": {
+        "description": "unavailable",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error503"
+            }
+          }
+        },
+        "headers": {
+          "Retry-After": {
+            "description": "Minimum delay in whole seconds",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            }
+          }
+        }
+      }
+    }
+  }
+}
