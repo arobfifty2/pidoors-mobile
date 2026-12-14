@@ -1,3 +1,5 @@
+import { useAuth } from '../hooks/useAuth';
+import { api } from '../api/client';
 import { lazy, Suspense, useState, useMemo, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
@@ -189,9 +191,17 @@ function CardFormModal({
   );
 }
 
-const Lab = import.meta.env.MODE === 'm54' ? lazy(() => import('./MobileLab')) : null;
+const EmployeeTools = lazy(() => import('./MobileLab'));
 
 export function CardsPage() {
+  const { user } = useAuth();
+  const preview = import.meta.env.MODE === 'm54';
+  const feature = useQuery({
+    queryKey: ['mobile-enabled',user?.id],
+    queryFn: () => api<{enabled:boolean}>('v1/admin/capabilities'),
+    enabled: !!user?.isAdmin && !preview, retry:false,
+  });
+  const Lab = preview || (user?.isAdmin && feature.data?.enabled) ? EmployeeTools : null;
   const [tab, setTab] = useState('Physical cards');
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -281,7 +291,8 @@ export function CardsPage() {
 
       {Lab && <div className="space-y-3">
         <div className="text-sm font-medium text-teal-700 dark:text-teal-300">
-          Isolated simulation · Mobile enforcement off · Physical data read-only in this preview
+          {preview ? 'Isolated simulation · Physical data read-only in this preview'
+            : 'Physical cards · Standard management enabled'} · Mobile credentials are synthetic · Mobile enforcement off
         </div>
         <nav aria-label="Card management" className="flex flex-wrap gap-2">
           {['Physical cards', 'Mobile credentials', 'Enrollment'].map(name =>

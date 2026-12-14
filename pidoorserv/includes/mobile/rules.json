@@ -1,0 +1,103 @@
+{
+  "enrollment": {
+    "invite": [
+      [
+        "absent"
+      ],
+      "pending",
+      "admin"
+    ],
+    "accept": [
+      [
+        "pending"
+      ],
+      "accepted",
+      "owner"
+    ],
+    "cancel": [
+      [
+        "pending"
+      ],
+      "canceled",
+      "admin"
+    ],
+    "expire": [
+      [
+        "pending"
+      ],
+      "expired",
+      "system"
+    ]
+  },
+  "device": {
+    "bind": [
+      [
+        "absent"
+      ],
+      "bound",
+      "system"
+    ],
+    "revoke": [
+      [
+        "bound"
+      ],
+      "revoked",
+      "admin"
+    ]
+  },
+  "credential": {
+    "issue": [
+      [
+        "absent"
+      ],
+      "active",
+      "admin"
+    ],
+    "suspend": [
+      [
+        "active"
+      ],
+      "suspended",
+      "admin"
+    ],
+    "reinstate": [
+      [
+        "suspended"
+      ],
+      "active",
+      "admin"
+    ],
+    "revoke": [
+      [
+        "active",
+        "suspended"
+      ],
+      "revoked",
+      "admin"
+    ],
+    "expire": [
+      [
+        "active",
+        "suspended"
+      ],
+      "expired",
+      "system"
+    ]
+  },
+  "employee": {
+    "deactivate": [
+      [
+        "enabled"
+      ],
+      "disabled",
+      "admin"
+    ],
+    "reactivate": [
+      [
+        "disabled"
+      ],
+      "enabled",
+      "admin"
+    ]
+  }
+}

@@ -111,3 +111,24 @@ test('resume after a long sleep discards history before the network completes',a
   assert.equal(c.snapshot().data.credential.state,'revoked');
   assert.equal(c.snapshot().freshness,'Current');
 });
+
+test('exchange invitation once and keep the session out of snapshots',async()=>{
+  const seen=[];
+  const api=client('https://192.168.0.195','a'.repeat(48),false,async(url,o)=>{
+    seen.push(o.headers.Authorization);
+    return Response.json(o.method==='POST'?{...bound,sessionProfile:'b'.repeat(48)}:active);
+  });
+  assert.deepEqual(await api.accept(44),bound);
+  assert.deepEqual(await api.refresh(),active);
+  assert.deepEqual(seen,['Bearer '+'a'.repeat(48),'Bearer '+'b'.repeat(48)]);
+});
+test('refuse profile injection on state reads',async()=>{
+  const api=client('https://192.168.0.195','a'.repeat(48),false,
+    async()=>Response.json({...bound,sessionProfile:'b'.repeat(48)}));
+  await assert.rejects(api.refresh(),Refused);
+});
+
+test('server enrollment cannot fall back to a consumed invitation',async()=>{
+  const api=client('https://192.168.0.195','a'.repeat(48),false,async()=>Response.json(bound));
+  await assert.rejects(api.accept(44),Refused);
+});
