@@ -22,7 +22,7 @@ The two original UI corrections are functionally accepted. Keep restricted navig
 
 ## Review gates
 
-- See [the run disposition](SECURITY-49226428923.md). Obtain actual scan evidence and dated independent approval. No automated clearance.
+- See [the run disposition](SECURITY-49226428923.md). Independent review recommends accepting the substitute antivirus evidence. Record final dated human approval and the signed-installation provenance limitation. No automated clearance.
 - Obtain the Web CA custodian's offline storage, separate passphrase custody and restore-test attestation. Confirm disposition of any prior working copies. Do not record secret material.
 - Record the iPhone owner's explicit device-wide trust approval, device alias, iOS version, date, verified SHA-256 public root fingerprint, profile method, scope and removal plan. Success over HTTPS is insufficient proof. See [Apple trust guidance](https://support.apple.com/en-ie/102390).
 - Record deployed file differences, public root, web chain and key paths, certificate expiry, renewal owner and last-good rollback pair. Preserve the independent database/controller issuer and PHP signing path. Track HTTP bootstrap and shared controller signing authority as separate hardening items.
