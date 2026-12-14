@@ -1,0 +1,40 @@
+name: M4 original artifact review
+"on":
+  workflow_dispatch:
+    inputs:
+      approved:
+        description: Approve isolated analysis of original artifact 16705862247 only
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  inspect:
+    if: inputs.approved && github.repository == 'arobfifty2/pidoors-mobile' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /security/m4/
+          sparse-checkout-cone-mode: false
+      - name: Check the inspection code with synthetic data
+        working-directory: security/m4
+        run: python3 -B -m unittest -v
+      - name: Verify provenance and acquire original ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I -B security/m4/review.py acquire
+      - name: Inspect and scan without running the app
+        run: python3 -I -B security/m4/review.py inspect
+      - name: Remove disposable evidence and definitions
+        if: always()
+        run: |
+          docker volume rm m4-definitions >/dev/null 2>&1 || true
+          python3 -I -B security/m4/review.py cleanup
