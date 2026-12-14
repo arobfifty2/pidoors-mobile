@@ -15,64 +15,7 @@ The operator reported 14/14 checks passed. These covered the existing portal, fi
 
 ## Scoped change for an already-installed server
 
-Do not run the fresh-install apply path. The guard against a second installation remains. This follow-up needs only the new history helper, the route file and normal compiled UI. Obtain separate deployment approval first. Build the [reviewed package](README.md) from a clean commit. Keep the existing archive and rollback files. Verify archive SHA-256 over an independent channel, extract into a **new** root-owned folder and compare SOURCE_REVISION to the approved commit. Do not copy development fixtures, signing keys or Node dependencies.
-
-From the extracted release in a maintenance window, use a root Bash shell. Confirm an existing recoverable system backup. The following example assumes standard paths, no custom changes and an authenticated dedicated Web CA. Stop on any difference. Use the original archive to compare the installed routes and old UI against the deployed baseline before replacement.
-
-```bash
-set -euo pipefail
-umask 077
-sha256sum -c SHA256SUMS
-cat SOURCE_REVISION
-read -r -p 'Absolute Web CA public PEM path: ' WEB_CA
-openssl x509 -in "$WEB_CA" -noout -fingerprint -sha256
-# Pause to verify the fingerprint independently.
-python3 -B install.py verify --web-ca "$WEB_CA"
-M=/var/www/pidoors/includes/mobile
-U=/var/www/pidoors-ui
-test -f "$M/enabled" && test ! -e "$M/history.php" || exit 1
-test ! -L "$M/routes.php" && test ! -L "$U/index.html" || exit 1
-cmp mobile/Lifecycle.php "$M/Lifecycle.php"
-cmp mobile/rules.json "$M/rules.json"
-php -l mobile/history.php
-php -l mobile/routes.php
-nginx -t
-B=$(mktemp -d /root/m58-closeout.XXXXXXXX)
-echo "Record this backup directory $B"
-cp -a "$M/routes.php" "$U/index.html" "$B/"
-(cd "$B" && sha256sum routes.php index.html > SHA256SUMS && sha256sum -c SHA256SUMS)
-# Keep old hashed assets available for existing sessions and rollback.
-for src in ui/assets/*; do
-  dst="$U/assets/${src##*/}"
-  if test -e "$dst"; then cmp "$src" "$dst"; else install -m 644 "$src" "$dst"; fi
-done
-install -m 644 mobile/history.php "$M/history.php"
-install -m 644 mobile/routes.php "$M/routes.php.new"
-mv -T "$M/routes.php.new" "$M/routes.php"
-systemctl reload php8.4-fpm
-python3 -B install.py verify --web-ca "$WEB_CA"
-install -m 644 ui/index.html "$U/index.html.new"
-mv -T "$U/index.html.new" "$U/index.html"
-```
-
-Require a normal administrator login, physical Cards list, two fictional owners with separate history including more than ten events, non-admin denial, UTC timestamps, existing mobile status and unchanged controller health. No physical mutation or unlock. Refresh the page after switching. If publication fails, use the recorded directory in a fresh root shell. Restore only these files and leave the unused helper inert under the protected includes path.
-
-```bash
-set -euo pipefail
-read -r -p 'Verified closeout backup directory: ' B
-(cd "$B" && sha256sum -c SHA256SUMS)
-M=/var/www/pidoors/includes/mobile
-U=/var/www/pidoors-ui
-cp -a "$B/index.html" "$U/index.html.restore"
-mv -T "$U/index.html.restore" "$U/index.html"
-cp -a "$B/routes.php" "$M/routes.php.restore"
-mv -T "$M/routes.php.restore" "$M/routes.php"
-systemctl reload php8.4-fpm
-cmp "$B/routes.php" "$M/routes.php"
-cmp "$B/index.html" "$U/index.html"
-```
-
-After rollback verify the original portal and anonymous denials. Do not restore SQL, change the controller CA or use the original full uninstall to revert this UI change.
+Use only the separate [targeted release procedure](DEPLOY.md) after approval. The review archive and original full installer are not targeted updates. Preserve the original installation archive, recovery files and independent server backup.
 
 ## Web certificate deployment and renewal
 
