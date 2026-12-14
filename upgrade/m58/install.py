@@ -59,9 +59,11 @@ def ddl():
     return statements
 
 
-def shape(table):
+def shape(table, canonical=None):
     # Preserve the schema fingerprint across row inserts.
     result = sql('SHOW CREATE TABLE ' + table)
+    if canonical:
+        result = result.replace(table,canonical)
     return hashlib.sha256(re.sub(r' AUTO_INCREMENT=\d+', '', result).encode()).hexdigest()
 
 
@@ -69,13 +71,18 @@ def migrate(write=False):
     statements = ddl()
     tables = set(sql('SHOW TABLES').splitlines())
     known = {}
+    pending = set()
     if LEDGER in tables:
         for line in sql('SELECT table_name,revision,source_sha,shape_sha FROM m58_migrations').splitlines():
             table, revision, source, fingerprint = line.split('\t')
             require(table in statements and revision == VERSION and source == digest(DDL)
-                    and table in tables and shape(table)==fingerprint, 'Migration or schema drift')
+                    and table not in known, 'Migration or schema drift')
+            if fingerprint=='pending':
+                pending.add(table)
+                continue
+            require(table in tables and shape(table)==fingerprint,'Table shape drift')
             known[table] = fingerprint
-    require(set(statements).intersection(tables)==set(known), 'Untracked table detected. Stop for DDL review.')
+    require(set(statements).intersection(tables)<=set(known)|pending, 'Untracked table detected. Stop for DDL review.')
     if not write:
         return len(known)
     if LEDGER not in tables:
@@ -83,8 +90,22 @@ def migrate(write=False):
             'source_sha CHAR(64) NOT NULL, shape_sha CHAR(64) NOT NULL, applied_at DATETIME NOT NULL) ENGINE=InnoDB')
     for table, stmt in statements.items():
         if table not in known:
-            sql(stmt)
-            sql(f"INSERT INTO m58_migrations VALUES ('{table}','{VERSION}','{digest(DDL)}','{shape(table)}',UTC_TIMESTAMP())")
+            if table not in pending:
+                sql(f"INSERT INTO m58_migrations VALUES ('{table}','{VERSION}','{digest(DDL)}','pending',UTC_TIMESTAMP())")
+            if table not in tables:
+                sql(stmt)
+            else:
+                # DDL committed before the fingerprint update. Compare the exact
+                # MariaDB-rendered shape before resuming an empty journaled table.
+                require(sql('SELECT COUNT(*) FROM '+table)=='0','Pending table contains rows')
+                reference = 'm58_check_'+os.urandom(10).hex()
+                sql(stmt.replace('CREATE TABLE '+table+' (','CREATE TABLE '+reference+' (',1))
+                try:
+                    require(shape(reference,table)==shape(table),'Pending table shape mismatch')
+                finally:
+                    sql('DROP TABLE '+reference)
+            sql(f"UPDATE m58_migrations SET shape_sha='{shape(table)}',applied_at=UTC_TIMESTAMP() "
+                f"WHERE table_name='{table}' AND shape_sha='pending'")
     require(migrate()==len(statements), 'Incomplete migration')
 
 
@@ -131,6 +152,42 @@ def probe():
                     'Unexpected auth response')
 
 
+def auth_fingerprints(web):
+    result = {}
+    for file,names in [('api.php', ('json_error','require_auth','require_admin_auth','require_csrf')),
+                       ('includes/security.php', ('secure_session_start','is_logged_in','verify_csrf_token'))]:
+        source=(web/file).read_text(encoding='utf-8')
+        for name in names:
+            match=re.search(r'(?ms)^function\s+'+name+r'\s*\(.*?^}',source)
+            require(match, 'Missing authentication helper '+name)
+            result[name]=hashlib.sha256(match[0].encode()).hexdigest()
+    return result
+
+
+def check_nginx(config):
+    text=re.sub(r'(?m)#.*$', '', config)
+    routes=re.findall(r'location\s+~\s+\^/api/\(\.\*\)\$\s*\{([^{}]*)\}',text)
+    require(any(all(re.search(pattern,r) for pattern in [
+        r'fastcgi_pass\s+unix:[^;]+;',r'fastcgi_param\s+SCRIPT_FILENAME\s+/var/www/pidoors/api\.php;',
+        r'fastcgi_param\s+PATH_INFO\s+/\$1;',r'include\s+(?:/etc/nginx/)?fastcgi_params;'])
+        and not re.search(r'fastcgi_pass_request_headers\s+off',r) for r in routes),
+        'Review the installed Nginx /api/ mapping before proceeding')
+    require(re.search(r'root\s+/var/www/pidoors-ui;',text) and
+            re.search(r'fastcgi_param\s+HTTPS\s+\$https\b',text) and
+            re.search(r'fastcgi_param\s+REQUEST_URI\s+\$request_uri;',text),
+            'Review portal root and FastCGI HTTPS / REQUEST_URI configuration')
+
+
+def compatible():
+    require(auth_fingerprints(WEB)==json.loads((ROOT/'auth.json').read_text()),
+            'Installed authentication helpers differ from reviewed 0.4.11')
+    check_nginx(run('nginx','-T',text=True,stdout=subprocess.PIPE).stdout)
+    # stdin lets www-data run this read-only check without granting access to /root.
+    reply=run('runuser','-u','www-data','--','php','-d','display_errors=0',
+              input=(ROOT/'permissions.php').read_bytes(),cwd=WEB,stdout=subprocess.PIPE)
+    require(reply.stdout.strip()==b'COMPATIBLE','Verify application DB connections and schema grants')
+
+
 def preflight():
     require((WEB/'VERSION').read_text().strip() in ('0.4.11','v0.4.11'), 'Check installed version')
     require(not MOBILE.exists() and not MOBILE.is_symlink(), 'Mobile tree already present')
@@ -139,7 +196,7 @@ def preflight():
             'Review custom symlinks')
     hook(API.read_bytes())
     require(b'<?php' in API.read_bytes() and b'PIDOORS_MOBILE_ROUTE' not in API.read_bytes(),'Unexpected router')
-    run('nginx','-t')
+    compatible()
     run('php-fpm8.4','-t')
     run('systemctl','is-active','php8.4-fpm','mariadb','nginx')
     run('php','-r','exit(extension_loaded("pdo_mysql") ? 0 : 1);')
@@ -271,6 +328,9 @@ if __name__=='__main__':
     fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
     run('sha256sum','-c','SHA256SUMS',cwd=ROOT)
     listed = {line.split('  ',1)[1] for line in (ROOT/'SHA256SUMS').read_text().splitlines()}
+    require({p.relative_to(ROOT).as_posix() for p in ROOT.rglob('*') if p.is_file()}==listed|{'SHA256SUMS'},
+            'Unexpected release file. Use a clean extraction with python3 -B.')
+    print('Source revision:',(ROOT/'SOURCE_REVISION').read_text().strip())
     for sub in (ROOT/'mobile',ROOT/'ui/assets'):
         require(all(p.is_file() and not p.is_symlink() and p.relative_to(ROOT).as_posix() in listed
                     for p in sub.iterdir()),'Unlisted release file')

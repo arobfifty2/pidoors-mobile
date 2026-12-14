@@ -28,6 +28,7 @@ Stop if the hash differs. Then:
     test ! -e /root/pidoors-m58 && tar --no-same-owner -xzf pidoors-m58.tar.gz
     cd /root/pidoors-m58
     sha256sum -c SHA256SUMS
+    cat SOURCE_REVISION
     cat hook.txt
     cat 0058.1.sql
     python3 -B install.py check
@@ -54,7 +55,7 @@ Use the exact Backup path printed above. Keep the same root shell. Do not type a
     python3 -B install.py apply "$B"
     python3 -B install.py verify
 
-Stop on any error. DDL commits independently. The ledger records source and normalized SHOW CREATE TABLE hashes. Untracked existing tables or shape drift cause a stop. Resolve partial unrecorded DDL by comparing SHOW CREATE TABLE with the reviewed file before any manual recovery. Never blindly drop tables. Tracked steps can resume. After migration the installer stages PHP modules and hashed assets, patches the API, reloads PHP-FPM and checks mixed-authority rejection and both anonymous denials before switching index.html. Errors during publication attempt automatic web rollback. No controller, updater, Nginx, SQL grants or service installation changes. A server reload may briefly interrupt portal calls.
+Stop on any error. DDL commits independently. The ledger records source and normalized SHOW CREATE TABLE hashes. An interrupted journaled step resumes before or after CREATE TABLE. In the latter case the installer requires zero rows and compares the shape against a newly created empty reference table with a random name, removing only its own reference afterward. Untracked existing tables or shape drift cause a stop. Resolve partial unrecorded DDL by comparing SHOW CREATE TABLE with the reviewed file before any manual recovery. Never blindly drop tables. Tracked steps can resume. After migration the installer stages PHP modules and hashed assets, patches the API, reloads PHP-FPM and checks mixed-authority rejection and both anonymous denials before switching index.html. Errors during publication attempt automatic web rollback. No controller, updater, Nginx, SQL grants or service installation changes. A server reload may briefly interrupt portal calls.
 
 ## Functional acceptance and recovery
 
@@ -84,6 +85,9 @@ Use Node 22.24.0, npm 10.9.9, Python 3.13 and PHP 8.4 with PDO SQLite for tests 
     npm ci --ignore-scripts --no-audit --no-fund
     npm run build
     cd ..
-    python -B upgrade/m58/package.py pidoors-m58.tar.gz
+    python -B upgrade/m58/maria.py <MariaDB-bin-directory> <PHP-executable>
+    python -B upgrade/m58/package.py pidoors-m58.tar.gz <reviewed-40-character-commit-SHA>
 
-The package generator copies only the compiled portal, reviewed hook, mobile PHP files and rules, migration, guide, installer and checksums. Verify the newly printed archive digest if rebuilding. Local SQLite exercises service transactions and route boundaries with stubbed auth callbacks. It cannot verify MariaDB locking, deployed FPM/portal sessions, the server certificate or iPhone behavior.
+The independent MariaDB regression uses the existing review/m53 test process on the workstation, the versioned DDL, separate migration grants and 0.4.11 application grants. Never run fixture scripts on the server. It tests active and suspended time-based expiry, replacement at the observed revision, rollback and replays. Preflight compares seven installed PHP helpers with the packaged fingerprints, validates the effective Nginx configuration via nginx -T and tests the configured application connections and effective schema grants as www-data. A mismatch needs review. Do not grant DDL privileges to the web user. Verify real admin login, CSRF and routing in the installed portal after approved publication.
+
+The package generator includes source revision and authentication fingerprints plus the compiled portal, reviewed hook, mobile PHP files and rules, migration, guide, installer and checksums. Verify the newly printed archive digest if rebuilding. Local SQLite exercises service transactions and route boundaries with stubbed auth callbacks. It cannot verify MariaDB locking, deployed FPM/portal sessions, the server certificate or iPhone behavior.

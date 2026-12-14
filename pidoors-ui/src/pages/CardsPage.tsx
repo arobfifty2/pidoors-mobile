@@ -291,7 +291,8 @@ export function CardsPage() {
 
       {Lab && <div className="space-y-3">
         <div className="text-sm font-medium text-teal-700 dark:text-teal-300">
-          Isolated simulation · Mobile enforcement off · Physical data read-only in this preview
+          {preview ? 'Isolated simulation · Physical data read-only in this preview'
+            : 'Physical cards · Standard management enabled'} · Mobile credentials are synthetic · Mobile enforcement off
         </div>
         <nav aria-label="Card management" className="flex flex-wrap gap-2">
           {['Physical cards', 'Mobile credentials', 'Enrollment'].map(name =>

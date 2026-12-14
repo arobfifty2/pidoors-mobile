@@ -92,11 +92,6 @@ final class Lifecycle
                     $request['proof'] = $invitation;
                     $request['until'] = gmdate('Y-m-d H:i:s', time()+900);
                 }
-                if (in_array($op, ['issue','reissue'], true)) {
-                    $due = $this->query("SELECT * FROM m52_credentials WHERE employee_id=? AND state IN ('active','suspended')
-                        AND expires_at<=? ORDER BY id FOR UPDATE", [$owner,$this->now])->fetchAll(PDO::FETCH_ASSOC);
-                    foreach ($due as $old) $this->move('credential',$old,'expire','expired');
-                }
                 $result = $this->change($request, $employee);
                 if ($op === 'accept') {
                     $session = bin2hex(random_bytes(24));
@@ -244,7 +239,13 @@ final class Lifecycle
                 if (($r['deviceRev'] ?? null) !== $device['revision']) throw new Refusal('stale');
                 $old = $this->owned('credentials',$r['id'],$owner);
                 $this->revision($old,$r);
-                if (!in_array($old['state'],['expired','revoked'],true)) throw new Refusal('state');
+                // The portal projects time-based expiry using the stored revision.
+                // Validate that snapshot before materializing the expiration event.
+                if (in_array($old['state'],['active','suspended'],true) && $old['expires_at'] <= $this->now) {
+                    $this->move('credential',$old,'expire','expired');
+                } elseif (!in_array($old['state'],['expired','revoked'],true)) {
+                    throw new Refusal('state');
+                }
                 $previous = $old['id'];
                 if ($this->query('SELECT id FROM m52_credentials WHERE replaces_id=?',[$previous])->fetchColumn()) {
                     throw new Refusal('successor');
@@ -253,8 +254,11 @@ final class Lifecycle
                 $this->revision($device,$r);
             }
             $this->deadline($r['until']);
-            if ($this->query('SELECT id FROM m52_credentials WHERE live_device=?',[$device['id']])->fetchColumn()) {
-                throw new Refusal('occupied');
+            $live = $this->query('SELECT * FROM m52_credentials WHERE live_device=? FOR UPDATE',
+                [$device['id']])->fetch(PDO::FETCH_ASSOC);
+            if ($live) {
+                if ($live['expires_at'] > $this->now) throw new Refusal('occupied');
+                $this->move('credential',$live,'expire','expired');
             }
             $id = random_int(100000,2147483647);
             $this->query("INSERT INTO m52_credentials(id,employee_id,device_id,state,expires_at,replaces_id)

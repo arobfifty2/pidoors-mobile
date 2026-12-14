@@ -1,5 +1,6 @@
 """Build a minimal Debian upgrade archive on the workstation after npm run build."""
 import hashlib
+import json
 import re
 import sys
 import tarfile
@@ -10,16 +11,24 @@ HERE = Path(__file__).resolve().parent
 BASE = HERE.parents[1]
 
 
-def build(dest):
+sys.path.insert(0,str(HERE))
+from install import auth_fingerprints
+
+
+def build(dest, revision):
+    if not re.fullmatch('[0-9a-f]{40}',revision):
+        raise ValueError('Supply the reviewed Git commit SHA')
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
+        (root/'SOURCE_REVISION').write_bytes((revision+'\n').encode())
+        (root/'auth.json').write_bytes(json.dumps(auth_fingerprints(BASE/'pidoorserv'),sort_keys=True).encode())
         def copy(source, name):
             if not source.is_file() or source.is_symlink():
                 raise ValueError('Missing or linked source: '+name)
             out = root/name
             out.parent.mkdir(parents=True,exist_ok=True)
             out.write_bytes(source.read_bytes())
-        for name in ('install.py','0058.1.sql','README.md'):
+        for name in ('install.py','permissions.php','0058.1.sql','README.md'):
             copy(HERE/name,name)
         hook = (BASE/'pidoorserv/api.php').read_text(encoding='utf-8')
         start = hook.index('// PiDoors mobile 0058.1.')
@@ -47,4 +56,4 @@ def build(dest):
 
 
 if __name__=='__main__':
-    build(Path(sys.argv[1]))
+    build(Path(sys.argv[1]),sys.argv[2])

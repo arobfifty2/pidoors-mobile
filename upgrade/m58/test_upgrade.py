@@ -48,11 +48,63 @@ class Upgrade(unittest.TestCase):
                     str(src/'route_test.php'),case,str(target)],check=True,capture_output=True,text=True)
                 self.assertIn('PASS '+case,got.stdout)
 
+    def test_compatibility(self):
+        root=Path(__file__).resolve().parents[2]
+        self.assertEqual(len(U.auth_fingerprints(root/'pidoorserv')),7)
+        conf=(root/'nginx/pidoors.conf').read_text(encoding='utf8')
+        params='\nfastcgi_param HTTPS $https if_not_empty;\nfastcgi_param REQUEST_URI $request_uri;\n'
+        U.check_nginx(conf+params)
+        with self.assertRaises(RuntimeError):
+            U.check_nginx(conf.replace('/var/www/pidoors/api.php','/wrong.php')+params)
+        with self.assertRaises(RuntimeError):
+            U.check_nginx(conf)
+
+    def test_publish_and_restore(self):
+        root=Path(__file__).resolve().parents[2]
+        for fail in (True,False):
+            backup=self.root/('pidoors-m58-20261214T00000'+str(int(fail))+'Z')
+            backup.mkdir()
+            (backup/'api.php').write_bytes(self.old)
+            (backup/'index.html').write_bytes(b'old portal')
+            U.API.write_bytes(self.old)
+            (self.ui/'index.html').write_bytes(b'old portal')
+            (self.ui/'assets').mkdir(exist_ok=True)
+            (self.ui/'assets/old.js').write_bytes(b'old asset')
+            (self.web/'includes/config.php').write_bytes(b'original config')
+            shutil.copytree(root/'pidoorserv/includes/mobile',self.package/'mobile',dirs_exist_ok=True)
+            (self.package/'ui/assets').mkdir(exist_ok=True)
+            (self.package/'ui/assets/new.js').write_bytes(b'new asset')
+            with patch.object(U,'run'),patch.object(U,'preflight'),patch.object(U,'migrate'), \
+                 patch.object(U.os,'chown',create=True),patch.object(U.time,'sleep'),patch.object(U,'probe') as probe:
+                if fail:
+                    probe.side_effect=RuntimeError('offline')
+                    with self.assertRaisesRegex(RuntimeError,'offline'):
+                        U.apply(backup)
+                else:
+                    U.apply(backup)
+                    self.assertEqual(U.API.read_bytes(),self.original)
+                    self.assertEqual((self.ui/'index.html').read_bytes(),b'new')
+                    U.rollback(backup)
+            self.assertFalse(U.FLAG.exists())
+            self.assertEqual(U.API.read_bytes(),self.old)
+            self.assertEqual((self.ui/'index.html').read_bytes(),b'old portal')
+            self.assertEqual((self.ui/'assets/old.js').read_bytes(),b'old asset')
+            self.assertEqual((self.web/'includes/config.php').read_bytes(),b'original config')
+
     def test_router(self):
         self.assertEqual(U.hook(self.old),self.original)
         for router in (self.original,self.old+U.ANCHOR,b''):
             with self.assertRaises(RuntimeError):
                 U.hook(router)
+
+    def test_preflight_requires_compatibility(self):
+        (self.web/'VERSION').write_text('0.4.11')
+        U.API.write_bytes(self.old)
+        (self.ui/'index.html').touch()
+        (self.ui/'assets').mkdir()
+        with patch.object(U,'compatible',side_effect=RuntimeError('compatibility refused')),patch.object(U,'run'):
+            with self.assertRaisesRegex(RuntimeError,'compatibility refused'):
+                U.preflight()
 
     def test_migration(self):
         tables=U.ddl()

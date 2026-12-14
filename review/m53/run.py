@@ -14,7 +14,7 @@ FIX = HERE.parent / "m52"
 ROOT = HERE.parents[1]
 
 
-def run(bin_dir, php, tmp, lab=None, *, temporary_cards=False):
+def run(bin_dir, php, tmp, lab=None, *, temporary_cards=False, integration=False):
     ext = ".exe" if os.name == "nt" else ""
     data = tmp / "fixtures"
     init = [bin_dir / ("mariadb-install-db" + ext)]
@@ -32,7 +32,7 @@ def run(bin_dir, php, tmp, lab=None, *, temporary_cards=False):
              "USE access;", (ROOT / "database_migration.sql").read_text(encoding="utf8"),
              "USE access;", "SET sql_mode='STRICT_ALL_TABLES';"]
     setup.extend((FIX / name).read_text(encoding="utf8")
-                 for name in ("legacy.sql", "proposal.sql", "seed.sql"))
+                 for name in (("legacy.sql",) if integration else ("legacy.sql", "proposal.sql", "seed.sql")))
     account = "'m53'@'127.0.0.1'"
     setup += ["CREATE TABLE lab_marker (nonce CHAR(48));",
               f"INSERT INTO lab_marker VALUES ('{marker}');"]
@@ -48,6 +48,15 @@ def run(bin_dir, php, tmp, lab=None, *, temporary_cards=False):
     for table in ("employees", "devices", "credentials", "enrollments", "operations", "events"):
         rights = "SELECT,INSERT" if table in ("events", "operations") else "SELECT,INSERT,UPDATE"
         grants.append(f"GRANT {rights} ON access.m52_{table} TO {account};")
+    if integration:
+        # Separate migration and runtime privileges on the same loopback test runner.
+        migrator = secrets.token_hex(24)
+        grants = grants[:1] + [
+            f"GRANT SELECT,INSERT,UPDATE,DELETE ON users.* TO {account};",
+            f"GRANT SELECT,INSERT,UPDATE,DELETE ON access.* TO {account};",
+            f"CREATE USER 'ddl'@'127.0.0.1' IDENTIFIED BY '{migrator}';",
+            "GRANT SELECT,INSERT,UPDATE,CREATE,ALTER,DROP,REFERENCES ON access.* TO 'ddl'@'127.0.0.1';"]
+        (tmp/'db.cnf').write_text(f"[client]\nuser=ddl\npassword={migrator}\n", encoding='ascii')
     grants.insert(0, "ALTER USER 'root'@'localhost' IDENTIFIED BY '" + secrets.token_hex(32) + "';")
     init_sql = tmp / "grants.sql"
     init_sql.write_text("\n".join(grants)+"\n", encoding="ascii")
