@@ -31,17 +31,20 @@ function Confirm({ change, close, done }: {
   const sent = useRef<string | undefined>(undefined);
   useEffect(() => { ref.current?.showModal(); }, []);
   async function submit(form: HTMLFormElement) {
-    const fields = new FormData(form);
-    const body: Record<string, string | number> = { reasonCode: String(fields.get('reason')) };
-    if (change.path === 'employees') body.label = 'Fictional ' + String(fields.get('label')).trim();
-    if (change.expiry) body.expiresAt = fields.get('date') + 'T00:00:00Z';
-    if (change.destinations) {
-      const device = change.destinations.find(d => d.id === Number(fields.get('device')));
-      if (!device) return;
-      body.deviceId = device.id;
-      body.deviceRevision = device.revision;
+    // Disabled fields are omitted by FormData. A retry must reuse the frozen request.
+    if (sent.current === undefined) {
+      const fields = new FormData(form);
+      const body: Record<string, string | number> = { reasonCode: String(fields.get('reason')) };
+      if (change.path === 'employees') body.label = 'Fictional ' + String(fields.get('label')).trim();
+      if (change.expiry) body.expiresAt = fields.get('date') + 'T00:00:00Z';
+      if (change.destinations) {
+        const device = change.destinations.find(d => d.id === Number(fields.get('device')));
+        if (!device) return;
+        body.deviceId = device.id;
+        body.deviceRevision = device.revision;
+      }
+      sent.current = JSON.stringify(body);
     }
-    sent.current ??= JSON.stringify(body);
     setBusy(true);
     try {
       const headers: Record<string,string> = { 'Idempotency-Key': key.current };

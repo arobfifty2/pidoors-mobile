@@ -14,7 +14,7 @@ FIX = HERE.parent / "m52"
 ROOT = HERE.parents[1]
 
 
-def run(bin_dir, php, tmp, lab=None):
+def run(bin_dir, php, tmp, lab=None, *, temporary_cards=False):
     ext = ".exe" if os.name == "nt" else ""
     data = tmp / "fixtures"
     init = [bin_dir / ("mariadb-install-db" + ext)]
@@ -41,6 +41,8 @@ def run(bin_dir, php, tmp, lab=None):
               f"GRANT SELECT(id,active,admin) ON users.users TO {account};",
               f"GRANT SELECT ON access.lab_marker TO {account};",
               f"GRANT SELECT ON access.cards TO {account};"]
+    if temporary_cards:
+        grants.append(f"GRANT CREATE TEMPORARY TABLES ON access.* TO {account};")
     if lab:
         grants.append(f"GRANT SELECT ON access.m52_card_links TO {account};")
     for table in ("employees", "devices", "credentials", "enrollments", "operations", "events"):

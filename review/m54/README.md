@@ -53,7 +53,7 @@ Use only the printed loopback /lab URL and paste the single-use ticket into that
 4. In Enrollment invite and cancel. Add a fictional employee. A separate CLI fixture has already accepted invitation 43 so that device management can be tested. New invitations remain pending until canceled. There is no simulated employee verification control in the browser.
 5. Deactivate Avery. Verify the physical warning and retired records. Reactivate and check that no old device returns. Check a narrow viewport. Reload for the current snapshot, then stop the lab.
 
-## Debian 13 recovery rehearsal (prepared, unverified)
+## Debian 13 recovery rehearsal ([executed in QEMU](VALIDATION.md))
 
 Prepare an isolated Debian 13 VM with no route to production. Use an unprivileged account, fresh snapshot, preinstalled MariaDB server tools, PHP CLI with pdo_mysql, Python 3 and Bash. Keep packaged database services stopped. Verify OS and package versions, storage, datadir permissions, available loopback and native table name case. No site configuration, data or secrets. Run from the repository root:
 
@@ -65,6 +65,6 @@ The script rejects root and other OS versions. It connects no external data sour
 
 ## Evidence and limits
 
-Windows x64 tests passed with MariaDB 11.8.5, PHP 8.4.28, Python 3.13.5, Node 22.24.0. 12 MariaDB checkpoints, 11 Python checks, 8 PHP helper cases, 10 lifecycle scenario groups and 53 HTTP responses. Browser exercise used the current SPA in headless Edge with 11 simulated changes, both themes, 390px and desktop layouts. Both portal modes built. The default JS had no MobileLab chunk or mobile API markers. Vite reported its large chunk warning.
+See [follow-up results and known physical card limitation](VALIDATION.md). Windows x64 tests passed with MariaDB 11.8.5, PHP 8.4.28, Python 3.13.5, Node 22.24.0. 12 MariaDB checkpoints, 11 Python checks, 8 PHP helper cases, 10 lifecycle scenario groups and 53 HTTP responses. Browser exercise used the current SPA in headless Edge with 11 simulated changes, both themes, 390px and desktop layouts. Both portal modes built. The default JS had no MobileLab chunk or mobile API markers. Vite reported its large chunk warning.
 
 The lab uses a single-worker HTTP server. Concurrent PHP sessions are tested separately via the M5.3 harness. No production permission evaluation, real device identity, live physical regressions, external directory sync, scale or end-to-end employee onboarding. No native mobile build. Independent security approval and license clarification remain gates before integration or distribution.
