@@ -73,8 +73,7 @@ final class Lifecycle
             if ($actor[0] === 'panel' && !in_array($this->reason, self::REASONS[$op] ?? [], true)) {
                 throw new Refusal('reason');
             }
-            if ($op === 'accept' && (($request['identity'] ?? false) !== true
-                || ($request['binding'] ?? false) !== true || empty($request['proof']))) {
+            if ($op === 'accept' && empty($request['proof'])) {
                 throw new Refusal('proof');
             }
             $prior = $this->query('SELECT request_digest,response_json FROM m52_operations
@@ -186,7 +185,6 @@ final class Lifecycle
         }
         if ($op === 'invite') {
             $this->revision($employee,$r);
-            if (($r['verified'] ?? false) !== true || empty($r['proof'])) throw new Refusal('proof');
             $this->deadline($r['until']);
             $pending = $this->query("SELECT * FROM m52_enrollments WHERE employee_id=?
                 AND state='pending' FOR UPDATE", [$owner])->fetch(PDO::FETCH_ASSOC);

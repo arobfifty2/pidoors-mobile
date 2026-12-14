@@ -24,13 +24,24 @@ export function client(origin: string, profile: string, preview = false, transpo
       }
       if (!response.ok) throw Error(response.status === 409
         ? 'Invitation changed. Refresh to check its status.' : 'Profile unavailable. Check the lab session.');
-      const s: State = await response.json();
+      const {sessionProfile, ...s}: State & {sessionProfile?:string} = await response.json();
       if (!Number.isSafeInteger(s.id) || s.enforcement !== false || typeof s.label !== 'string' ||
           !['pending','accepted','expired','canceled'].includes(s.invitation) ||
           ![null,'bound','revoked'].includes(s.deviceState) ||
           (s.credential !== null && (!Number.isInteger(s.credential?.id) ||
             !['active','suspended','expired','revoked'].includes(s.credential.state)))) {
         throw new Refused('Unexpected lab response.');
+      }
+      if (method === 'POST' && origin === 'https://192.168.0.195' && sessionProfile === undefined) {
+        throw new Refused('Missing enrollment session.');
+      }
+      if (sessionProfile !== undefined) {
+        if (method !== 'POST' || s.invitation !== 'accepted' || s.id < 1 ||
+            path !== 'enrollments/'+s.id+'/accept' || typeof sessionProfile !== 'string' ||
+            !/^[a-f0-9]{48}$/.test(sessionProfile) || sessionProfile===profile) {
+          throw new Refused('Invalid enrollment response.');
+        }
+        profile = sessionProfile;
       }
       return s;
     } finally { clearTimeout(timer); }

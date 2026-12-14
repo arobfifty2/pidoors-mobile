@@ -105,7 +105,6 @@ function employee(PDO $db, string $path, string $method): never {
         if ($path !== "/api/v1/me/enrollments/$id/accept") refuse(404,'route');
         $result = (new Lifecycle($db,$now))->apply(['employee',$owner],"accept-$id",[
             'op'=>'accept','owner'=>$owner,'id'=>$id,'rev'=>1,'proof'=>$profile,
-            'identity'=>true,'binding'=>true,
         ]);
         $profile = $result['sessionProfile'];
         $rotation = ['sessionProfile'=>$profile];
@@ -189,7 +188,6 @@ try {
     $key = $_SERVER['HTTP_IDEMPOTENCY_KEY'] ?? '';
     if (!preg_match('/^[a-zA-Z0-9_-]{1,64}$/D',$key)) refuse(400,'idempotency-key');
     $request = command($db,substr($path,strlen($prefix)),inputBody());
-    if ($request['op']==='invite') $request['verified'] = true;
     $result = (new Lifecycle($db,gmdate('Y-m-d H:i:s')))->apply(['panel',$actor],$key,$request);
     $handoff = [];
     if (isset($result['invitationCode'])) {

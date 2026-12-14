@@ -14,6 +14,8 @@ type Data = {
 };
 type Change = { title: string; path: string; revision?: number; reasons: string[];
   expiry?: boolean; destinations?: Row[]; warning?: string };
+const preview = import.meta.env.MODE === 'm54';
+const dateAfter = (days:number) => new Date(Date.now()+days*86400000).toISOString().slice(0,10);
 const base = 'v1/admin/';
 const line = 'flex flex-wrap items-center justify-between gap-3 p-4';
 const caption = 'text-sm text-slate-500 dark:text-slate-400';
@@ -21,7 +23,7 @@ const badge = (state: string) => <span className={'badge ' +
   (['active','bound','accepted'].includes(state) ? 'badge-success' : 'badge-warning')}>{state}</span>;
 
 function Confirm({ change, close, done }: {
-  change: Change; close: () => void; done: (id: string) => Promise<void>;
+  change: Change; close: () => void; done: (id: string, code?:string) => Promise<void>;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
@@ -49,9 +51,9 @@ function Confirm({ change, close, done }: {
     try {
       const headers: Record<string,string> = { 'Idempotency-Key': key.current };
       if (change.revision) headers['If-Match'] = '"' + change.revision + '"';
-      const result = await api<{ receipt: { correlation: string } }>(base + change.path,
+      const result = await api<{ invitationCode?:string; receipt: { correlation: string } }>(base + change.path,
         { method: 'POST', headers, body: sent.current });
-      await done(result.receipt.correlation);
+      await done(result.receipt.correlation,result.invitationCode);
     } catch (err) {
       if (err instanceof ApiError && err.status < 500) {
         setMessage('Request declined (' + err.message + '). Close to refresh the record.');
@@ -75,7 +77,7 @@ function Confirm({ change, close, done }: {
           <select name="device" className="input mt-1">{change.destinations.map(d =>
             <option key={d.id} value={d.id}>Device {d.id} · revision {d.revision}</option>)}</select></label>}
         {change.expiry && <label className="block">Expires at midnight UTC
-          <input type="date" className="input mt-1" required name="date" min="2030-01-02" defaultValue="2030-07-01"/></label>}
+          <input type="date" className="input mt-1" required name="date" min={preview?'2030-01-02':dateAfter(1)} defaultValue={preview?'2030-07-01':dateAfter(30)}/></label>}
         <label className="block">Audit reason
           <select className="input mt-1" name="reason">{change.reasons.map(r => <option key={r}>{r}</option>)}</select></label>
       </fieldset>
@@ -90,8 +92,16 @@ function Confirm({ change, close, done }: {
 export default function MobileLab({ enrollment }: { enrollment: boolean }) {
   const [selected, select] = useState(0);
   const [change, setChange] = useState<Change>();
+  const [code,setCode] = useState('');
+  useEffect(()=>{
+    if (!code) return;
+    const dismiss = () => setCode('');
+    const timer = window.setTimeout(dismiss, 120000);
+    document.addEventListener('visibilitychange',dismiss);
+    return ()=>{window.clearTimeout(timer);document.removeEventListener('visibilitychange',dismiss);};
+  },[code]);
   const [receipt, setReceipt] = useState('');
-  const query = useQuery({ queryKey:['m54','employees'], queryFn:() => api<Data>(base+'employees'), retry:false });
+  const query = useQuery({ queryKey:['m54','employees'], queryFn:() => api<Data>(base+'employees'), retry:false, refetchInterval:preview?false:15000 });
   const data = query.data;
   if (query.isError || (data && data.enforcement !== false)) return <p role="alert">Lab unavailable.
     <button className="btn btn-outline" onClick={() => query.refetch()}>Refresh</button></p>;
@@ -112,7 +122,7 @@ export default function MobileLab({ enrollment }: { enrollment: boolean }) {
       <div className={line}>
         <div className="flex items-center gap-3"><Users className="text-teal-600 dark:text-teal-300"/>
           <label className="text-sm">Employee
-            <select className="input mt-1 max-w-[14rem]" value={person?.id ?? ''} onChange={e => { select(Number(e.target.value)); setReceipt(''); }}>
+            <select className="input mt-1 max-w-[14rem]" value={person?.id ?? ''} onChange={e => { select(Number(e.target.value)); setReceipt(''); setCode(''); }}>
               {data.employees.map(e => <option key={e.id} value={e.id}>{e.label} · #{e.id}</option>)}</select></label>
           {person && badge(person.enabled ? 'enabled':'disabled')}</div>
         <div className="flex flex-wrap gap-2">
@@ -126,11 +136,17 @@ export default function MobileLab({ enrollment }: { enrollment: boolean }) {
       {warning && <div className="bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
         <b>Offboarding reminder</b> · {warning}</div>}
     </div>
+    {code && <section className="card p-4 space-y-2">
+      <b>One-time invitation · valid for 15 minutes</b>
+      <p>Hand this code privately to the fictional employee. It disappears in two minutes or when leaving this page.</p>
+      <code className="block select-all break-all">{code}</code>
+      <button type="button" className="btn btn-outline" onClick={()=>setCode('')}>Dismiss</button>
+    </section>}
     {receipt && <p role="status" className={caption}>Operation receipt {receipt.slice(0,10)} · Historical record only. No authorization.</p>}
     {person && (enrollment ? <article className="card divide-y divide-slate-200 dark:divide-slate-700">
       <div className={line}><h2 className="font-semibold">Enrollment invitations</h2>
         {!!person.enabled && !invites.some(i=>i.state==='pending') && action('Invite employee',{
-          path:'employees/'+person.id+'/enrollments',revision:person.revision,expiry:true,reasons:['onboarding','replacement']})}</div>
+          path:'employees/'+person.id+'/enrollments',revision:person.revision,expiry:preview,reasons:['onboarding','replacement']})}</div>
       {!invites.length && <p className="p-4">No invitations yet.</p>}
       {invites.map(i=><div className={line} key={i.id}><div>Invitation {i.id} {badge(i.state)}
         <p className={caption}>Expires {i.expires_at} UTC</p></div>
@@ -166,8 +182,8 @@ export default function MobileLab({ enrollment }: { enrollment: boolean }) {
           </div>})}
       </article>
     </>)}
-    <p className={caption}>Lab clock · 1 January 2030 UTC · No invitations are sent.</p>
+    <p className={caption}>{preview?'Lab clock · 1 January 2030 UTC · No invitations are sent.':'Synthetic only · No door access. If a code is lost, cancel and invite again. Refresh after acceptance.'}</p>
     {change && <Confirm change={change} close={()=>{setChange(undefined); void query.refetch();}}
-      done={async id=>{setReceipt(id); setChange(undefined); await query.refetch();}}/>}
+      done={async (id,token)=>{setCode(token??''); setReceipt(id); setChange(undefined); await query.refetch();}}/>}
   </div>;
 }

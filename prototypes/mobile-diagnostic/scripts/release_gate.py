@@ -6,8 +6,8 @@ import re
 from zipfile import ZipFile
 
 APP = 'Payload/PiDoorsSim.app/'
-ORIGIN = b'https://employee.pidoors.test:8443'
-DENY = (b'Simulation Lab', b'/api/v1/admin', b'Invite employee', b'Issue credential',
+ORIGIN = b'https://192.168.0.195'
+DENY = (b'employee.pidoors.test:8443',b'Simulation Lab', b'/api/v1/admin', b'Invite employee', b'Issue credential',
         b'Reinstate credential', b'createSimulator', b'EXPO_PUBLIC_LAB_PROFILE')
 SENSITIVE = re.compile(rb'-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----|Bearer [a-f0-9]{48}|'
                        rb'(?:AKIA|ASIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{32,}|'
