@@ -20,6 +20,7 @@ function refuse(int $status, string $code): never {
 function rows(PDO $db, string $sql): array {
     return $db->query($sql)->fetchAll(PDO::FETCH_ASSOC);
 }
+require_once __DIR__.'/history.php';
 function positive(mixed $id): int {
     if (!is_int($id) || $id < 1 || $id > 2147483647) refuse(422,'invalid-id');
     return $id;
@@ -167,6 +168,9 @@ try {
     session_write_close();
     if ($method === 'GET') {
         if ($path === '/api/v1/admin/capabilities') reply(['enabled'=>true]);
+        if (preg_match('~^/api/v1/admin/employees/([1-9][0-9]{0,9})/events(?:/before/([1-9][0-9]{0,19}))?$~D',$path,$parts)) {
+            reply(employeeHistory($db,positive((int)$parts[1]),$parts[2] ?? null));
+        }
         if ($path !== '/api/v1/admin/employees') refuse(404,'outside-lab');
         $db->beginTransaction();
         $data = [
@@ -176,8 +180,6 @@ try {
             'devices'=>rows($db,'SELECT id,employee_id,state,revision FROM m52_devices ORDER BY id'),
             'credentials'=>rows($db,'SELECT id,employee_id,device_id,IF(state IN (\'active\',\'suspended\') AND expires_at<=UTC_TIMESTAMP(),\'expired\',state) AS state,revision,expires_at,replaces_id FROM m52_credentials ORDER BY id'),
             'enrollments'=>rows($db,'SELECT id,employee_id,IF(state=\'pending\' AND expires_at<=UTC_TIMESTAMP(),\'expired\',state) AS state,revision,expires_at FROM m52_enrollments ORDER BY id DESC'),
-            'events'=>rows($db,'SELECT event_id,subject_kind,subject_id,action_name,reason_code,correlation_id
-                FROM m52_events ORDER BY event_id DESC LIMIT 20'),
             'enforcement'=>false,
         ];
         $db->commit();

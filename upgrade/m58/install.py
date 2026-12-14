@@ -19,7 +19,7 @@ UI = Path('/var/www/pidoors-ui')
 MOBILE = WEB/'includes/mobile'
 API = WEB/'api.php'
 FLAG = MOBILE/'enabled'
-CA = Path('/etc/mysql/ssl/ca.pem')
+WEB_CA = None
 ORIGIN = 'https://192.168.0.195'
 VERSION = '0058.1'
 DDL = ROOT/'0058.1.sql'
@@ -117,12 +117,25 @@ def hook(original):
     return original.replace(ANCHOR, addition+ANCHOR)
 
 
+def web_context(path):
+    require(path and path.is_absolute() and path.is_file(), 'Supply an absolute public Web CA file')
+    require(not path.resolve().is_relative_to('/etc/mysql'), 'Use the dedicated Web CA')
+    pem = path.read_text(encoding='ascii').strip()
+    require(re.fullmatch(r'-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----', pem),
+            'Expected one public Web CA certificate')
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.verify_flags |= ssl.VERIFY_X509_STRICT
+    context.hostname_checks_common_name = False
+    context.load_verify_locations(cadata=pem)
+    require(context.cert_store_stats()['x509_ca']==1, 'Expected a CA certificate')
+    return context
+
+
 def tls_check():
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *args):
             return None
-    context = ssl.create_default_context(cafile=str(CA))
-    context.verify_flags |= ssl.VERIFY_X509_STRICT
+    context = web_context(WEB_CA)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(),
                                          urllib.request.HTTPSHandler(context=context))
     with opener.open(ORIGIN+'/',timeout=8) as r:
@@ -227,6 +240,7 @@ def backup():
     run('gzip','-t',folder/'database.sql.gz')
     paths = [WEB,UI,Path('/etc/nginx'),Path('/etc/php'),Path('/etc/mysql'),
              Path('/etc/ssl/certs/pidoors.crt'),Path('/etc/ssl/private/pidoors.key')]
+    paths.append(WEB_CA.resolve())
     paths += [p for p in (Path('/etc/pidoors'),Path('/opt/pidoors')) if p.exists()]
     run('tar','--acls','--xattrs','-czf',folder/'server.tgz','-C','/',*[p.relative_to('/') for p in paths])
     run('tar','-tzf',folder/'server.tgz',stdout=subprocess.DEVNULL)
@@ -320,7 +334,13 @@ if __name__=='__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('action',choices=['check','backup','apply','verify','rollback'])
     parser.add_argument('folder',nargs='?',type=Path)
+    parser.add_argument('--web-ca',type=Path,help='Absolute public Web CA PEM path')
     args = parser.parse_args()
+    if args.action!='rollback':
+        if not args.web_ca:
+            parser.error('--web-ca is required except for rollback')
+        WEB_CA = args.web_ca
+        web_context(WEB_CA)
     require(os.geteuid()==0 and os.uname().nodename.split('.')[0]=='pidoors-srv01','Wrong host or user')
     os.umask(0o077)
     import fcntl

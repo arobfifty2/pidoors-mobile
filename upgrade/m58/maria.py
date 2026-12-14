@@ -45,6 +45,20 @@ def exercise(cmd,env,tmp):
         assert expected in out.stdout,(case,out.stdout[:100])
         print('PASS',case,flush=True)
     assert upgrade.migrate()==10
+    import json, shutil
+    shutil.copytree(ROOT/'pidoorserv/includes/mobile',tmp/'mobile')
+    (tmp/'mobile/enabled').write_text('0058.1')
+    def endpoint(case,cursor=''):
+        return subprocess.run(cmd+[HERE/'maria.php','history-'+case,cursor],cwd=tmp,env=env,
+                              capture_output=True,text=True,check=True,timeout=30).stdout.strip()
+    for case in ('anonymous','viewer','disabled','bearer'):
+        assert endpoint(case)==('DENIED 401' if case=='anonymous' else 'DENIED 403'),case
+    for case in ('first','other'):
+        cursor=''
+        for size in (10,10,5):
+            count,cursor=json.loads(endpoint(case,cursor))
+            assert count==size and bool(cursor)==(size==10)
+    print('PASS history route: 401, three 403 cases, two fictional employees scoped to 10/10/5 pages each',flush=True)
     sql('ALTER TABLE m58_profiles ADD COLUMN unexpected INT')
     try:
         upgrade.migrate(True)

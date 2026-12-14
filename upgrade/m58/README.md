@@ -2,6 +2,8 @@
 
 Review before use. Commands below change the existing development installation only when explicitly run. No VM, new database service, Node gateway or PHP development server. Keep administrators out during the maintenance window. Keep the normal updater from replacing this branch. Keep controllers running as-is. Synthetic only. Independent security and licensing review remain integration and distribution gates.
 
+**Already running 0058.1?** Follow [the closeout procedure](CLOSEOUT.md) for a portal-only update. Do not use the original installation or rollback commands below on an active M5.8 deployment. The original artifact and original source revision remain unchanged.
+
 ## Contents
 
 One versioned migration for access adds the nine reviewed m52 tables plus m58_profiles, with a separate m58_migrations ledger. No seed data, card backfill, changes to users, door permissions or original columns. The admin role is rechecked in users.users. The portal uses the installed session, CSRF protection, same-origin writes, idempotency keys and If-Match. The admin API remains under /api/v1/admin/. The employee API supports GET /api/v1/me/state and POST /api/v1/me/enrollments/{id}/accept. Both run in the existing api.php via PHP-FPM. Direct access to the includes tree must stay blocked. The installer inserts only the small hook from the reviewed api.php into the installed router, preserving local code and config. Review local customizations before proceeding.
@@ -31,18 +33,21 @@ Stop if the hash differs. Then:
     cat SOURCE_REVISION
     cat hook.txt
     cat 0058.1.sql
-    python3 -B install.py check
+    read -r -p 'Approved absolute public Web CA PEM path: ' WEB_CA
+    openssl x509 -in "$WEB_CA" -noout -fingerprint -sha256
+    # Compare the fingerprint out of band before proceeding.
+    python3 -B install.py check --web-ca "$WEB_CA"
 
 Requires Debian 13, installed 0.4.11 VERSION, /var/www/pidoors and /var/www/pidoors-ui, PHP 8.4 FPM and PDO MySQL, MariaDB socket admin and current Nginx. No dependency installs on the server. Requires InnoDB, signed INT primary keys on cards/access_groups/access_schedules and local access to the users and access schemas. The existing application connection must read users.users and have SELECT/INSERT/UPDATE on access.*. No grants are changed. Check sufficient storage for an uncompressed SQL dump, web backup and compressed archive. Do not use the upstream installer or database_migration.sql.
 
 ## HTTPS and recovery checkpoint
 
-The bundled employee origin is https://192.168.0.195 on 443. Existing site must serve the portal and forward /api/* to /var/www/pidoors/api.php. The checker requires a trusted chain, strict X.509 verification, current validity, matching IP SAN and no redirects. Existing CA path is /etc/mysql/ssl/ca.pem. Stop on a mismatch and review web certificate configuration separately. Do not change MariaDB or controller trust. Check Nginx includes fastcgi_params with HTTPS on for TLS. If headers are stripped, review forwarding HTTP_AUTHORIZATION to PHP in the existing API location. Avoid duplicate directives. No Nginx change or restart is part of this package.
+The bundled employee origin is https://192.168.0.195 on 443. Existing site must serve the portal and forward /api/* to /var/www/pidoors/api.php. The checker requires a trusted chain, strict X.509 verification, current validity, matching IP SAN and no redirects. Supply exactly one authenticated public Web CA PEM via --web-ca. No automatic trust-store or database CA fallback. Use the same reviewed file for all steps. Backup includes its resolved public path. Back up any custom web leaf/key paths separately. The offline signing key must never be present. Stop on a mismatch and review web certificate configuration separately. Do not change MariaDB or controller trust. Check Nginx includes fastcgi_params with HTTPS on for TLS. If headers are stripped, review forwarding HTTP_AUTHORIZATION to PHP in the existing API location. Avoid duplicate directives. No Nginx change or restart is part of this package.
 
-    openssl s_client -connect 192.168.0.195:443 -verify_ip 192.168.0.195 -CAfile /etc/mysql/ssl/ca.pem -verify_return_error -x509_strict </dev/null
-    openssl x509 -in /etc/mysql/ssl/ca.pem -noout -fingerprint -sha256
+    openssl s_client -connect 192.168.0.195:443 -verify_ip 192.168.0.195 -CAfile "$WEB_CA" -verify_return_error -x509_strict </dev/null
+    openssl x509 -in "$WEB_CA" -noout -fingerprint -sha256
     df -h /root /var/www
-    python3 -B install.py backup
+    python3 -B install.py backup --web-ca "$WEB_CA"
 
 First verify a current backup of this VM in existing Proxmox storage. The command above additionally dumps access and users, archives the two web roots and Nginx/PHP/MySQL configuration including the standard web certificate and key, and retains the old router and UI entry for selective rollback. Protect these sensitive files. Back up any custom paths separately. Validate a protected off-host copy. Integrity checks alone do not establish restore readiness.
 
@@ -52,8 +57,8 @@ Use the exact Backup path printed above. Keep the same root shell. Do not type a
 
     read -r -p 'Exact backup directory: ' B
     (cd "$B" && sha256sum -c SHA256SUMS)
-    python3 -B install.py apply "$B"
-    python3 -B install.py verify
+    python3 -B install.py apply "$B" --web-ca "$WEB_CA"
+    python3 -B install.py verify --web-ca "$WEB_CA"
 
 Stop on any error. DDL commits independently. The ledger records source and normalized SHOW CREATE TABLE hashes. An interrupted journaled step resumes before or after CREATE TABLE. In the latter case the installer requires zero rows and compares the shape against a newly created empty reference table with a random name, removing only its own reference afterward. Untracked existing tables or shape drift cause a stop. Resolve partial unrecorded DDL by comparing SHOW CREATE TABLE with the reviewed file before any manual recovery. Never blindly drop tables. Tracked steps can resume. After migration the installer stages PHP modules and hashed assets, patches the API, reloads PHP-FPM and checks mixed-authority rejection and both anonymous denials before switching index.html. Errors during publication attempt automatic web rollback. No controller, updater, Nginx, SQL grants or service installation changes. A server reload may briefly interrupt portal calls.
 
@@ -81,6 +86,7 @@ Use Node 22.24.0, npm 10.9.9, Python 3.13 and PHP 8.4 with PDO SQLite for tests 
 
     php upgrade/m58/test.php
     python -B upgrade/m58/test_upgrade.py
+    python -B upgrade/m58/test_web_ca.py
     cd pidoors-ui
     npm ci --ignore-scripts --no-audit --no-fund
     npm run build

@@ -4,7 +4,7 @@ if (PHP_SAPI !== 'cli') exit(1);
 require __DIR__.'/memory.php';
 use PiDoors\Mobile\Lifecycle;
 function secure_session_start($config) { $_SESSION['user_id']=7; }
-function require_admin_auth() { if ($GLOBALS['scenario']==='role') \PiDoors\Mobile\refuse(403,'admin'); }
+function require_admin_auth() { if (in_array($GLOBALS['scenario'],['role','nonadmin'],true)) \PiDoors\Mobile\refuse(403,'admin'); }
 function require_csrf() { \PiDoors\Mobile\refuse(403,'csrf'); }
 $config=[];
 $pdo_access=$db;
@@ -17,6 +17,11 @@ $scenario=$argv[1];
 $_SERVER=['REQUEST_URI'=>'/api/v1/me/state','HTTPS'=>'on','REQUEST_METHOD'=>'GET',
     'HTTP_HOST'=>'192.168.0.195','HTTP_AUTHORIZATION'=>'Bearer '.$i['invitationCode']];
 switch ($scenario) {
+    case 'history': case 'nonadmin': case 'bearer': case 'overflow': case 'missing':
+        $_SERVER['REQUEST_URI']='/api/v1/admin/employees/'.($scenario==='missing'?987:$id).'/events';
+        if ($scenario==='overflow') $_SERVER['REQUEST_URI'].='/before/18446744073709551616';
+        if ($scenario!=='bearer') unset($_SERVER['HTTP_AUTHORIZATION']);
+        break;
     case 'plain': unset($_SERVER['HTTPS']); break;
     case 'no-profile': unset($_SERVER['HTTP_AUTHORIZATION']); break;
     case 'expired': $db->exec("UPDATE m52_enrollments SET expires_at='2000-01-01'"); break;
@@ -39,9 +44,14 @@ define('PIDOORS_MOBILE_ROUTE',true);
 ob_start();
 register_shutdown_function(function() use ($scenario,$i){
     $data=json_decode(ob_get_clean(),true,flags:JSON_THROW_ON_ERROR);
-    $expected=['no-profile'=>401,'expired'=>401,'role'=>403,'csrf'=>403,'plain'=>403,'mixed'=>403][$scenario]??200;
+    $expected=['nonadmin'=>403,'bearer'=>403,'overflow'=>400,'missing'=>404,'no-profile'=>401,'expired'=>401,'role'=>403,'csrf'=>403,'plain'=>403,'mixed'=>403][$scenario]??200;
     check(http_response_code()===$expected);
     check(!str_contains(json_encode($data),$i['invitationCode']));
+    if ($scenario==='history') {
+        check(count($data['events'])===2 && $data['before']===null);
+        check($data['events'][0]['actor_kind']==='panel' && $data['events'][0]['actor_id']===7);
+        check(!isset($data['events'][0]['response_json']));
+    }
     if ($scenario==='state') check($data['invitation']==='pending' && !$data['enforcement']);
     if ($scenario==='accept') check($data['invitation']==='accepted' && strlen($data['sessionProfile'])===48);
     if ($scenario==='capabilities') check($data['enabled']===true);
