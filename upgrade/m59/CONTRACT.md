@@ -1,0 +1,61 @@
+# M5.9 · Controller API v1.0 draft 1
+
+**Documentation only.** Review the [OpenAPI contract](openapi.json), [fictional exchanges](examples.json) and [portability and acceptance review](REVIEW.md) together. No endpoint exists under this proposal. [Original proposal](../m58/CONTROLLER-API-PROPOSAL.md) and [Phase 2 architecture](https://github.com/arobfifty2/pidoors-mobile/blob/c4c22248179d993a553ede71058782f40a7aabbe/docs/ARCHITECTURE.md) govern this draft. [M5.8 closure](../m58/CLOSEOUT.md) remains pending.
+
+## Boundary and assumptions
+
+Existing desktop portal → PHP management authority → server-owned MariaDB. A future controller initiates outbound HTTPS to that authority through a device-specific adapter. Its only data are its own registration, health, synthetic configuration and event receipts. No SQL client, database route or database password is required on that future path. Keep the current verified SQL installation and physical behavior unchanged until a separately approved migration.
+
+Assume one active boot session per logical controller, an authoritative server clock and an authenticated time source on the device. Mutual TLS is proposed for review. Identity comes from the validated client certificate binding, never a body field, IP, advertised Bluetooth identity, administrative cookie or employee token. Reject mixed authentication. No inbound commands, employee directory, access decisions, reader messages or outputs. The earlier evaluations idea remains reserved and unavailable.
+
+## Common rules
+
+- HTTPS only, strict chain, purpose, validity and DNS/IP SAN checks. No redirects, plaintext fallback, expired trust or automatic enrollment on first connection. Reject an uncertain clock before registration. Clients must reject an unexpected authority even after a redirect.
+- UTF-8 JSON objects, no duplicate keys, unknown request fields, compression or query parameters. Maximum 16 KiB per body, 4 KiB for registration and health. Limit config further to the negotiated device ceiling. Bound before parsing. UTC timestamps end in Z. Opaque IDs are case sensitive. Generate unique request, boot, session and event IDs with at least 128 random bits encoded with a letter prefix. Session IDs are correlation handles, never bearer credentials.
+- Major version in path. Select highest mutually supported exact minor, currently 1.0. Add optional fields only through a negotiated newer minor. Reject unknown required fields or incompatible versions without partially applying a response. Breaking changes require a new major path, explicit support window and rollback review. Never infer support from hardware type.
+- Check certificate binding, enabled status, active session and current assignment on every operation, including retries and conditional reads. Serialize changes per controller. Audit domain mutations and their receipts in the same durable transaction. Return success only after commit. Reject without mutation if storage or mandatory audit fails. Replays return historical receipts only, never new authority.
+- TLS rejection can precede HTTP. Otherwise use the Error schema and a server correlation ID. 400 invalid, 403 forbidden, 409 session or conflict, 412 incompatible, 413 too-large, 415 media, 429 rate and 503 unavailable. Do not disclose other controllers or certificate details. Rate-limit by approved identity and service capacity. HTTP 429 and 503 may include Retry-After in seconds. An outage with no response is not an acknowledgment.
+
+## 1 · POST /controller/v1/registrations
+
+An authorized administrator first approves a logical identity, key binding, capability ceiling and resource assignments through a separate management process. The device advertises versions, capabilities, boot ID, request ID and maximum config size. The server intersects approved and advertised features. Require health and config. Events are optional. Reject a missing required capability or configuration too large for the device. Never silently truncate.
+
+Return 200 with the stable controller ID, new session ID, version, negotiated capabilities and server time. No assignment can be added by registration. Reuse the original request ID and identical body after a lost response. Persist the request digest and receipt per identity. Conflicting reuse returns 409. An exact retry returns the existing active receipt. Superseded boot IDs and requests must never reopen sessions. Serialize registration by identity. A different request for the same boot conflicts. A distinct boot may replace an existing session only after an approved handoff or confirmed retirement of the prior writer. A new accepted boot fences the previous session. Maintain retired boot/request tombstones through the approved identity lifetime. An expired or revoked identity requires explicit recovery. No automated trust reset.
+
+## 2 · PUT /controller/v1/health
+
+After registration supply X-Controller-Session on every request. Boot ID must match. Start sequence at 1 per session and increase, allowing gaps. Record server receipt time, reported applied revision (0 means none), bounded fault code and cumulative lost-event count for that boot. Reject a future revision or decreasing counter. Return 200 with sequence, authoritative desired revision and original receipt time. Repeating the latest identical sequence returns its original receipt without advancing freshness. Reject earlier sequences or changed content under the same sequence with 409. Rotate the boot session before counter exhaustion.
+
+Draft timing for synthetic tests only: report every 30 seconds. Measure age from the last newly accepted health receipt using server elapsed time. Never seen in this session means unknown. Age under 60 seconds means online, 60 to under 180 stale, then offline. A duplicate, registration or config fetch cannot refresh health.
+
+Track sync independently. No observation means unknown. A reported rejection means error. An expired observed snapshot means expired. Zero or an older revision means pending. Only a matching, unexpired applied revision without a config or clock fault is current. Apply in that precedence order. While stale or offline label the result last observed and show its timestamp. Never infer active enforcement or live state from a download.
+
+## 3 · GET /controller/v1/config
+
+Return 200 with a complete synthetic snapshot and strong ETag scoped to controller, negotiated representation and revision. Validate identity and scope before evaluating If-None-Match. A matching current representation may return 304 with the same ETag and no body. Do not extend expiry. An invalid or expired local copy requires an unconditional fetch. Never send an expired snapshot as current.
+
+Every effective assignment, capability, schema, validity window or policy dependency change produces a new monotonically increasing controller revision. Changes to applicable groups, schedules, holidays or door restrictions invalidate the corresponding central policy revision and all affected snapshots. Policy remains server-owned. No duplicate rules, rights or credentials are distributed. Increment revision even when restoring earlier content. Revisions never wrap or reset silently.
+
+Check identity, negotiated version, size, unique scoped references, revision and validity before atomic replacement. Require issuedAt at or before trusted now and now strictly before expiresAt. Draft lifetime maximum 15 minutes. Reject a lower revision, lower policy revision or same revision with changed contents. An empty resource set removes prior assignments. Persist snapshot and ETag together before reporting success. On failure preserve last good data for diagnosis only. Report error and retry. Fetch on registration, desired revision change and before expiry. Server renewals issue a higher revision.
+
+## 4 · POST /controller/v1/events
+
+Only negotiated events are allowed. Submit 1–16 fictional telemetry records under the current session. Require unique event IDs within the batch and current scoped resource and revision for every record. Bound observedAt to the current snapshot window and no later than server time. No decisions, free text, card data, employee IDs or biometric material.
+
+Deduplicate across sessions by stable controller ID and event ID with immutable record contents. Check current scope first. Changed content under an existing ID returns 409. Reject stale revisions with 409 conflict and removed assignments with 403 forbidden. Validate the entire batch before writing. Atomically persist all new records, audit entries and receipts, or none. A 200 lists every accepted ID exactly once in request order, including matching duplicates. receivedAt is batch processing time. Original event timestamps and audit entries remain unchanged. Never treat a malformed or partial acknowledgment as success.
+
+Queue at most 64 records for up to 15 minutes, dropping oldest first with visible loss accounting. Retain deduplication receipts beyond the maximum retry window (proposed minimum 24 hours). Do not relabel stale events with a new revision. Quarantine incompatible batches for bounded local diagnosis and report losses. Never accept unbounded retries or silently discard records.
+
+## Recovery and certificate lifecycle
+
+- On transient loss use a 10-second request timeout and exponential retry delay starting at 1 second, capped at 60 seconds with bounded jitter. Honor longer Retry-After by pausing. After six failed attempts enter degraded mode and probe at most every five minutes. Respect expiry and queue limits throughout. No operation grants offline rights.
+- On reconnect revalidate TLS, identity and session, reconcile config, report the applied revision, then retry still-valid events unchanged. On session conflict stop the superseded writer and require approved session recovery. On payload conflict reconcile local state. Never retry a permanent error in a tight loop. Revocation or invalid trust blocks traffic pending authorized repair.
+- Separate server HTTPS, controller client identity and legacy MariaDB trust. Prefer automated public HTTPS issuance and renewal on a stable DNS name for BYOD. Managed enterprise PKI or private CA distribution must use approved automated trust management. No routine manual employee certificate installation. Monitor renewal, validate the replacement chain and identity before cutover, preserve a valid rollback pair and alert before expiry. No changes to existing certificates.
+- For new controllers generate a unique device key locally, preferably non-exportable. Require authenticated out-of-band inventory approval, proof of possession and a unique issuer-bound clientAuth identity before issuance. Protect signer keys separately. Never share keys across devices or embed them in images. Renew automatically before expiry with authenticated proof, bounded overlap and auditable cutover. Fence the old session, confirm new binding and retire the old certificate. Never reinstate a compromised key as rollback.
+- On compromise or retirement disable binding and sessions immediately, revoke at the issuer and check current revocation state including resumed connections. Fail closed on unknown or stale status. Re-enrollment requires new keys and approval. A lost device cannot renew itself. Record certificate references and dates, never private material.
+
+## Administration and privacy
+
+Desktop administration remains primary. An authorized server administrator controls assignments, enrollment and revocation with existing role checks and CSRF protection. Scope monitoring separately from mutation. Employees, viewers and controller identities have no device-administration authority. Future Entra SSO, group mapping and native mobile biometrics remain independent roadmap items.
+
+Record UTC receipt time, opaque actor and controller references, action, outcome, correlation ID and previous/new revisions for changes. Log denials without raw payloads. Restrict audit access, protect integrity, minimize retention and document deletion obligations. Distinguish operator actions from device reports. Never log secrets, certificate bodies, network identifiers beyond operational need or employee data. Retention and exceptional access require security review.

@@ -12,17 +12,18 @@ Release `pidoors-m58-targeted-74828587937d.tar.gz` SHA-256 `1b9b547fb2dadb1ae79e
 |---|---|
 | Credential owner | Employee name and ID visible directly on each entry |
 | Lifecycle history | Matched database events. Employee isolation and pagination passed |
-| Authenticated non-admin | Forbidden, no audit records. HTTP code unconfirmed. Local viewer 403 is separate evidence |
+| Authenticated non-admin | HTTP 403 confirmed in Firefox Developer Tools. No audit records returned |
 | Existing services | Physical Cards and Doors operational. The existing lab controller stayed online |
 | Preservation | Existing mobile credential and device states retained |
 
-For the remaining viewer check use the same fictional non-admin session. Open browser Network, request the known fictional employee's history GET through the verified HTTPS origin and record the endpoint template, UTC time, role, response status and absence of events. Require 403 on the actual request, not a screen message, login redirect or cached page. Do not publish identifiers, cookies, tokens or raw HAR files. Investigate any mismatch before closing.
+The operator also confirmed an unauthenticated HTTP 401 in Firefox Developer Tools and successful HTTPS using the dedicated Web CA in Firefox. These results concern request authorization. No change to the viewer account or deactivation is inferred. Earlier native iPhone HTTPS and lifecycle checks remain accepted and were not repeated. Explicit device-wide iPhone CA trust documentation remains outstanding.
 
 The two original UI corrections are functionally accepted. Keep restricted navigation visibility or clearer denial messaging, credential status filters and friendlier device names in the optional backlog. Server-side controls remain mandatory. See the [consolidated roadmap and sign-offs](ROADMAP.md) and [Windows trust record](WINDOWS-TRUST.md).
 
 ## Review gates
 
 - See [the run disposition](SECURITY-49226428923.md). Independent review recommends accepting the substitute antivirus evidence. Record final dated human approval and the signed-installation provenance limitation. No automated clearance.
+- The operator validated the Web CA private signing key with OpenSSL and reported mode 0600 on the existing signing host. No private material or location is published here. This check does not establish offline custody or recoverability. The owner intentionally deferred offline USB storage, separate recovery custody and backup verification. These remain open requirements, not waivers.
 - Obtain the Web CA custodian's offline storage, separate passphrase custody and restore-test attestation. Confirm disposition of any prior working copies. Do not record secret material.
 - Record the iPhone owner's explicit device-wide trust approval, device alias, iOS version, date, verified SHA-256 public root fingerprint, profile method, scope and removal plan. Success over HTTPS is insufficient proof. See [Apple trust guidance](https://support.apple.com/en-ie/102390).
 - Record deployed file differences, public root, web chain and key paths, certificate expiry, renewal owner and last-good rollback pair. Preserve the independent database/controller issuer and PHP signing path. Track HTTP bootstrap and shared controller signing authority as separate hardening items.
@@ -34,6 +35,8 @@ The two original UI corrections are functionally accepted. Keep restricted navig
 The [targeted release procedure](DEPLOY.md) is retained for recovery. Do not reapply for this documentation update. The review archive and original full installer are not targeted updates. Preserve the original installation archive, recovery files and independent server backup.
 
 ## Web certificate deployment and renewal
+
+The steps below describe the required operating procedure. They are not evidence that the deferred custody steps have been performed.
 
 The operator reported replacing an incompatible Nginx leaf with a dedicated Web CA and RSA 3072-bit, SHA-256, 365-day server leaf. The existing IP and DNS SANs, critical CA:FALSE, digitalSignature, keyEncipherment and serverAuth are the renewal baseline. Strict chain, purpose and IP verification, TLS 1.3 and HTTP 200 were operator-reported. No live certificate was read here.
 

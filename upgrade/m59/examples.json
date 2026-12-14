@@ -1,0 +1,123 @@
+[
+  {
+    "operation": "registrations",
+    "request": {
+      "requestId": "req-00000000000000000000000000000002",
+      "bootId": "boot-00000000000000000000000000000001",
+      "versions": [
+        "1.0"
+      ],
+      "capabilities": [
+        "health",
+        "config",
+        "events"
+      ],
+      "maxConfigBytes": 4096
+    },
+    "status": 200,
+    "response": {
+      "controllerId": "ctl-fictional",
+      "sessionId": "sess-00000000000000000000000000000003",
+      "version": "1.0",
+      "capabilities": [
+        "health",
+        "config",
+        "events"
+      ],
+      "serverTime": "2030-01-01T00:00:00Z"
+    }
+  },
+  {
+    "operation": "config",
+    "headers": {
+      "X-Controller-Session": "sess-00000000000000000000000000000003"
+    },
+    "status": 200,
+    "responseHeaders": {
+      "ETag": "\"fictional-r7\""
+    },
+    "response": {
+      "controllerId": "ctl-fictional",
+      "version": "1.0",
+      "revision": 7,
+      "policyRevision": 4,
+      "issuedAt": "2030-01-01T00:00:01Z",
+      "expiresAt": "2030-01-01T00:15:00Z",
+      "resources": [
+        "zone-fictional"
+      ]
+    }
+  },
+  {
+    "operation": "health",
+    "headers": {
+      "X-Controller-Session": "sess-00000000000000000000000000000003"
+    },
+    "request": {
+      "bootId": "boot-00000000000000000000000000000001",
+      "sequence": 1,
+      "appliedRevision": 7,
+      "fault": "none",
+      "lostEvents": 0
+    },
+    "status": 200,
+    "response": {
+      "sequence": 1,
+      "desiredRevision": 7,
+      "receivedAt": "2030-01-01T00:00:02Z"
+    }
+  },
+  {
+    "operation": "config",
+    "headers": {
+      "X-Controller-Session": "sess-00000000000000000000000000000003",
+      "If-None-Match": "\"fictional-r7\""
+    },
+    "status": 304,
+    "responseHeaders": {
+      "ETag": "\"fictional-r7\""
+    }
+  },
+  {
+    "operation": "events",
+    "headers": {
+      "X-Controller-Session": "sess-00000000000000000000000000000003"
+    },
+    "request": {
+      "events": [
+        {
+          "eventId": "evt-00000000000000000000000000000004",
+          "resourceId": "zone-fictional",
+          "revision": 7,
+          "kind": "synthetic.sample",
+          "observedAt": "2030-01-01T00:00:03Z"
+        }
+      ]
+    },
+    "status": 200,
+    "response": {
+      "acknowledged": [
+        "evt-00000000000000000000000000000004"
+      ],
+      "receivedAt": "2030-01-01T00:00:04Z"
+    }
+  },
+  {
+    "operation": "health",
+    "headers": {
+      "X-Controller-Session": "sess-00000000000000000000000000000003"
+    },
+    "request": {
+      "bootId": "boot-00000000000000000000000000000001",
+      "sequence": 1,
+      "appliedRevision": 0,
+      "fault": "none",
+      "lostEvents": 0
+    },
+    "status": 409,
+    "response": {
+      "code": "conflict",
+      "correlationId": "trace-fictional"
+    }
+  }
+]
