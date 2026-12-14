@@ -62,7 +62,7 @@ def phone(cmd, env, tmp):
             server.wait(timeout=15)
 
 
-def exercise(admin, ids, employee, pair):
+def exercise(admin, ids, employee, pair, secure_phone=None):
     if not __debug__:
         raise RuntimeError("Keep assertions enabled")
     sid, csrf = ids[1]
@@ -76,7 +76,13 @@ def exercise(admin, ids, employee, pair):
                 'Content-Type':'application/json','If-Match':f'"{rev}"'})
         elif token:
             headers['Authorization']='Bearer '+token
-        httpc = http.client.HTTPConnection(host,timeout=15)
+        if secure_phone and host == employee:
+            httpc = secure_phone()
+            # The gateway refuses missing bearer, non-employee routes and bodies before PHP.
+            if not token or not path.startswith('me/') or body is not None:
+                status = 403
+        else:
+            httpc = http.client.HTTPConnection(host,timeout=15)
         try:
             httpc.request("POST" if post or body is not None else "GET", "/api/v1/"+path,
                           None if body is None else json.dumps(body),headers)

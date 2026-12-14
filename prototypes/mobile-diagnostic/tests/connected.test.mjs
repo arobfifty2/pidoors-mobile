@@ -94,3 +94,20 @@ test('later credential revisions come from the server only',async()=>{
   }
   assert.deepEqual(c.snapshot().history.map(e=>e.change),['Revoked','Active','Suspended','Active']);
 });
+
+test('resume after a long sleep discards history before the network completes',async()=>{
+  let now=0,finish;
+  const c=connection(()=>now);
+  let first=true;
+  await c.attach({...reader(active),refresh:()=>first?(first=false,Promise.resolve(active)):new Promise(r=>finish=r)});
+  c.background();
+  assert.equal(c.snapshot().freshness,'Stale');
+  now=121000;
+  const pendingRefresh=c.refresh();
+  assert.equal(c.snapshot().data,undefined);
+  assert.deepEqual(c.snapshot().history,[]);
+  finish({...active,credential:{...active.credential,state:'revoked',revision:2}});
+  await pendingRefresh;
+  assert.equal(c.snapshot().data.credential.state,'revoked');
+  assert.equal(c.snapshot().freshness,'Current');
+});
