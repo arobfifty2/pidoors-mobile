@@ -1,14 +1,21 @@
 {
   "expo": {
     "name": "PiDoors Sim",
-    "slug": "pidoors-mobile-simulation",
-    "scheme": "pidoors-simulation",
+    "slug": "pidoors-employee-lab",
+    "scheme": "pidoors-employee-lab",
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "ios": {
-      "bundleIdentifier": "com.arobfifty2.pidoors.simulation",
-      "supportsTablet": false
+      "bundleIdentifier": "com.arobfifty2.pidoors.employeelab",
+      "supportsTablet": false,
+      "infoPlist": {
+        "CFBundleDisplayName": "PiDoors Lab",
+        "NSLocalNetworkUsageDescription": "Connect to the isolated PiDoors lab for synthetic enrollment and status updates.",
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": false
+        }
+      }
     },
     "android": {
       "package": "com.arobfifty2.pidoors.simulation"

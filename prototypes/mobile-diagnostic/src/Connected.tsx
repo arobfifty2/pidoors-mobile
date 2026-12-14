@@ -5,7 +5,7 @@ import { themes, type Theme } from './theme';
 import { client } from './client';
 import { connection, describe } from './connection';
 
-export function Connected({ origin, diagnostics }: { origin:string; diagnostics:React.ReactNode }) {
+export function Connected({ origin, diagnostics, transport }: { transport?:typeof fetch; origin:string; diagnostics:React.ReactNode }) {
   const [tab,setTab] = useState<Tab>('Home');
   const [theme,setTheme] = useState<Theme>('Light');
   const [lab,setLab] = useState(false);
@@ -26,7 +26,7 @@ export function Connected({ origin, diagnostics }: { origin:string; diagnostics:
   },[service]);
   function connect() {
     try {
-      const reader = client(origin, code.trim(), Platform.OS==='web');
+      const reader = client(origin, code.trim(), Platform.OS==='web',transport);
       setError('');
       setCode('');
       void service.attach(reader);
