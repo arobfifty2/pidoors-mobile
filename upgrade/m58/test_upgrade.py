@@ -42,7 +42,7 @@ class Upgrade(unittest.TestCase):
         target=self.root/'mobile'
         shutil.copytree(src.parents[1]/'pidoorserv/includes/mobile',target)
         (target/'enabled').touch()
-        for case in ('state','accept','capabilities','mixed','csrf','role','plain','no-profile','expired'):
+        for case in ('history','nonadmin','bearer','overflow','missing','state','accept','capabilities','mixed','csrf','role','plain','no-profile','expired'):
             with self.subTest(case=case):
                 got=subprocess.run([os.environ.get('M58_PHP','php'),*os.environ.get('M58_TEST_ARGS','').split(),
                     str(src/'route_test.php'),case,str(target)],check=True,capture_output=True,text=True)

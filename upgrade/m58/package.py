@@ -28,13 +28,13 @@ def build(dest, revision):
             out = root/name
             out.parent.mkdir(parents=True,exist_ok=True)
             out.write_bytes(source.read_bytes())
-        for name in ('install.py','permissions.php','0058.1.sql','README.md'):
+        for name in ('install.py','permissions.php','0058.1.sql','README.md','CLOSEOUT.md','SECURITY-49226428923.md'):
             copy(HERE/name,name)
         hook = (BASE/'pidoorserv/api.php').read_text(encoding='utf-8')
         start = hook.index('// PiDoors mobile 0058.1.')
         end = hook.index('secure_session_start($config);',start)
         (root/'hook.txt').write_bytes(hook[start:end].encode())
-        for name in ('Lifecycle.php','routes.php','rules.json'):
+        for name in ('Lifecycle.php','history.php','routes.php','rules.json'):
             copy(BASE/'pidoorserv/includes/mobile'/name,'mobile/'+name)
         dist = BASE/'pidoors-ui/dist'
         copy(dist/'index.html','ui/index.html')

@@ -89,6 +89,58 @@ function Confirm({ change, close, done }: {
   </dialog>;
 }
 
+type AuditEvent = {
+  event_id:string; occurred_at:string; subject_kind:string; subject_id:number;
+  action_name:string; before_state:string|null; after_state:string; revision:number;
+  actor_kind:string|null; actor_id:number|null; reason_code:string; correlation_id:string;
+};
+type AuditPage = { employeeId:number; events:AuditEvent[]; before:string|null };
+
+function History({employee,receipt}:{employee:Employee; receipt:string}) {
+  const [open,setOpen]=useState(false);
+  const [pages,setPages]=useState<string[]>([]);
+  const cursor=pages[pages.length-1];
+  const history=useQuery({
+    queryKey:['employee-history',employee.id,cursor,receipt],
+    enabled:open, retry:false, gcTime:0, refetchOnWindowFocus:false,
+    queryFn:async({signal})=>{
+      const page=await api<AuditPage>(base+'employees/'+employee.id+'/events'+
+        (cursor?'/before/'+cursor:''),{signal});
+      if (page.employeeId!==employee.id) throw Error('Invalid employee');
+      return page;
+    }
+  });
+  const next=history.data?.before;
+  return <section className="card divide-y divide-slate-200 dark:divide-slate-700">
+    <div className={line}>
+      <button className="btn btn-outline" aria-expanded={open} onClick={()=>setOpen(!open)}>
+        {open?'Hide':'Show'} lifecycle history
+      </button>
+      {open && <button className="btn btn-ghost" onClick={()=>{if(cursor)setPages([]);else void history.refetch();}}>Refresh latest</button>}
+    </div>
+    {open && <>
+      <p className={'p-4 '+caption}>{employee.label} · Employee #{employee.id} · Mobile lifecycle only · UTC</p>
+      {history.isError ? <p className="p-4" role="alert">History unavailable. Refresh to retry.</p> :
+        !history.data ? <p className="p-4" role="status">Loading history…</p> :
+        !history.data.events.length ? <p className="p-4">No recorded lifecycle events.</p> :
+        history.data.events.map(event=><article key={event.event_id} className="p-4 space-y-1">
+          <div className="flex flex-wrap justify-between gap-2">
+            <strong>{event.subject_kind} #{event.subject_id} · {event.action_name} · Revision {event.revision}</strong>
+            <span className={caption}>{event.occurred_at} UTC</span>
+          </div>
+          <p>{event.before_state ?? '—'} → {event.after_state}</p>
+          <p className={caption}>Actor · {event.actor_kind ?? 'Not recorded'}{event.actor_id!=null?' #'+event.actor_id:''} · Reason · {event.reason_code}</p>
+          <p className={caption+' break-all'}>Correlation · {event.correlation_id}</p>
+        </article>)}
+      <div className={line}>
+        <button className="btn btn-outline" disabled={!cursor} onClick={()=>setPages(p=>p.slice(0,-1))}>Newer</button>
+        <span className={caption}>Page {pages.length+1}</span>
+        <button className="btn btn-outline" disabled={!next || history.isError} onClick={()=>next&&setPages(p=>[...p,next])}>Older</button>
+      </div>
+    </>}
+  </section>;
+}
+
 export default function MobileLab({ enrollment }: { enrollment: boolean }) {
   const [selected, select] = useState(0);
   const [change, setChange] = useState<Change>();
@@ -169,7 +221,7 @@ export default function MobileLab({ enrollment }: { enrollment: boolean }) {
           const revision=c.revision;
           const active=c.state==='active';
           return <div className={line} key={c.id}>
-            <div>Credential {c.id} {badge(c.state)}
+            <div><strong className="block">{person.label} · Employee #{c.employee_id}</strong>Credential {c.id} {badge(c.state)}
               <p className={caption}>Device {c.device_id} · Expires {c.expires_at.slice(0,10)}{c.replaces_id && ' · Replaces '+c.replaces_id}</p></div>
             {!!person.enabled && <div className="flex flex-wrap gap-2">
               {active && action('Suspend',{path:path+'suspend',revision,reasons:['review','lost']})}
@@ -182,6 +234,7 @@ export default function MobileLab({ enrollment }: { enrollment: boolean }) {
           </div>})}
       </article>
     </>)}
+    {!preview && person && <History key={person.id+'-'+receipt} employee={person} receipt={receipt}/>}
     <p className={caption}>{preview?'Lab clock · 1 January 2030 UTC · No invitations are sent.':'Synthetic only · No door access. If a code is lost, cancel and invite again. Refresh after acceptance.'}</p>
     {change && <Confirm change={change} close={()=>{setChange(undefined); void query.refetch();}}
       done={async (id,token)=>{setCode(token??''); setReceipt(id); setChange(undefined); await query.refetch();}}/>}

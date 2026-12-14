@@ -70,5 +70,35 @@ foreach ([false,true] as $suspended) {
     $svc->apply($panel,$key.'off',['op'=>'deactivate','reason'=>'offboarding']+$base);
     check($db->query("SELECT COUNT(*) FROM m58_profiles WHERE revoked_at IS NULL")->fetchColumn()===0);
 }
+require $web.'/includes/mobile/history.php';
+// Interleave two new owners with identical labels. Revisions overlap deliberately.
+$owners=[];
+foreach (['x','y'] as $prefix) {
+    $owners[]=$svc->apply($panel,$prefix,['op'=>'create','owner'=>0,'label'=>'Fictional Indigo','reason'=>'onboarding'])['id'];
+}
+foreach (range(1,12) as $n) foreach ($owners as $owner) {
+    $prefix="test-$owner-$n";
+    $inv=$svc->apply($panel,$prefix,['op'=>'invite','owner'=>$owner,'rev'=>1,'reason'=>'onboarding']);
+    $svc->apply($panel,$prefix.'cancel',['op'=>'cancel','owner'=>$owner,'id'=>$inv['id'],'rev'=>1,'reason'=>'withdrawn']);
+}
+foreach ($owners as $owner) {
+    $expected=$db->query("SELECT event_id FROM m52_events WHERE
+       (subject_kind='employee' AND subject_id=$owner) OR
+       (subject_kind='enrollment' AND subject_id IN (SELECT id FROM m52_enrollments WHERE employee_id=$owner))
+       ORDER BY event_id DESC")->fetchAll(PDO::FETCH_COLUMN);
+    $ids=[]; $cursor=null;
+    do {
+        $page=\PiDoors\Mobile\employeeHistory($db,$owner,$cursor);
+        check(count($page['events'])<=10 && $page['employeeId']===$owner);
+        foreach ($page['events'] as $event) {
+            check($event['actor_kind']==='panel' && $event['actor_id']===1);
+            check(isset($event['occurred_at'],$event['revision'],$event['reason_code'],$event['correlation_id']));
+            $ids[]=(int)$event['event_id'];
+        }
+        $cursor=$page['before'];
+        check(count($ids)<=25);
+    } while ($cursor!==null);
+    check($ids===$expected && count($ids)===25);
+}
 check($cards()===$before && count($before)===2);
 echo "PASS\n";
