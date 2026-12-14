@@ -1,8 +1,24 @@
 # M5.8 closeout · Functional acceptance recorded, formal closure pending
 
-Baseline [4adbd281](https://github.com/arobfifty2/pidoors-mobile/commit/4adbd281082903d3dc723aeae61c7f1c43b39f9e) remains the deployed reference. Preserve the signed phone installation separately from the original unsigned artifact. This follow-up is uninstalled. No mobile, controller, validator, workflow, DDL or physical authorization change.
+Baseline [4adbd281](https://github.com/arobfifty2/pidoors-mobile/commit/4adbd281082903d3dc723aeae61c7f1c43b39f9e) remains the base installation and iPhone build reference. Preserve the signed phone installation separately from the original unsigned artifact. The operator deployed the [targeted release](https://github.com/arobfifty2/pidoors-mobile/commit/74828587937d4f9de68182c0bce11fb2c5dcdcc3) on the existing Debian development server. Later documentation commits are not deployed software. No mobile, controller, validator, workflow, DDL or physical authorization change.
 
-The operator reported 14/14 checks passed. These covered the existing portal, fictional employee creation, invitation generation, retrieval and acceptance, device registration, issuance and display, suspension, reinstatement, revocation, stale status and reconnection, ten persistent events and controller recovery. Revisions 1–4 tracked issue, suspend, reinstate and revoke. The intentional BLE testing stop ended with verified MariaDB TLS, cache sync and online status. No physical unlock was tested. These results do not establish acceptance of this follow-up.
+The operator reported 14/14 checks passed. These covered the existing portal, fictional employee creation, invitation generation, retrieval and acceptance, device registration, issuance and display, suspension, reinstatement, revocation, stale status and reconnection, ten persistent events and controller recovery. Revisions 1–4 tracked issue, suspend, reinstate and revoke. The intentional BLE testing stop ended with verified MariaDB TLS, cache sync and online status. No physical unlock was tested. This first round predates the follow-up.
+
+## Targeted live acceptance · operator report
+
+Release `pidoors-m58-targeted-74828587937d.tar.gz` SHA-256 `1b9b547fb2dadb1ae79e4abc68231ddad09fc10cef47cf2cd093c987fc70f8cd`. The operator confirmed archive and manifest verification, a fresh Proxmox VM backup and passing updater check, apply and verify. Retain the recovery directory, backup identifier and deployment log privately. No live rollback or backup restore is claimed.
+
+| Check | Reported result |
+|---|---|
+| Credential owner | Employee name and ID visible directly on each entry |
+| Lifecycle history | Matched database events. Employee isolation and pagination passed |
+| Authenticated non-admin | Forbidden, no audit records. HTTP code unconfirmed. Local viewer 403 is separate evidence |
+| Existing services | Physical Cards and Doors operational. The existing lab controller stayed online |
+| Preservation | Existing mobile credential and device states retained |
+
+For the remaining viewer check use the same fictional non-admin session. Open browser Network, request the known fictional employee's history GET through the verified HTTPS origin and record the endpoint template, UTC time, role, response status and absence of events. Require 403 on the actual request, not a screen message, login redirect or cached page. Do not publish identifiers, cookies, tokens or raw HAR files. Investigate any mismatch before closing.
+
+The two original UI corrections are functionally accepted. Keep restricted navigation visibility or clearer denial messaging, credential status filters and friendlier device names in the optional backlog. Server-side controls remain mandatory. See the [consolidated roadmap and sign-offs](ROADMAP.md) and [Windows trust record](WINDOWS-TRUST.md).
 
 ## Review gates
 
@@ -15,7 +31,7 @@ The operator reported 14/14 checks passed. These covered the existing portal, fi
 
 ## Scoped change for an already-installed server
 
-Use only the separate [targeted release procedure](DEPLOY.md) after approval. The review archive and original full installer are not targeted updates. Preserve the original installation archive, recovery files and independent server backup.
+The [targeted release procedure](DEPLOY.md) is retained for recovery. Do not reapply for this documentation update. The review archive and original full installer are not targeted updates. Preserve the original installation archive, recovery files and independent server backup.
 
 ## Web certificate deployment and renewal
 
@@ -37,6 +53,8 @@ openssl verify -x509_strict -purpose sslserver -verify_hostname "$DNS_SAN" -CAfi
 5. On failure restore the previous trusted, unexpired pair and site references, test configuration, reload and repeat verification. The old incompatible leaf is not a trusted fallback. If no valid pair exists, hold mobile use pending corrected issuance. No TLS exceptions or changes to database trust.
 
 ## Test evidence · follow-up workstation review
+
+The delivered archive also passed seven offline recovery tests. PHP CLI with MariaDB returned anonymous 401 and viewer, disabled and bearer 403. Two synthetic employees each returned independent 10/10/5 pages. These are historical checks, separate from the operator report.
 
 - Normal React build and headless Edge test of its compiled output passed. Mocked browser requests exercised physical card creation, editing, deletion, search and key handling, plus employee labels, identical names, pagination, selection isolation and missing actor fallback. No production HTTP writes. Run node upgrade/m58/portal.cjs with playwright-core resolvable through NODE_PATH and M54_EDGE pointing to a local Chromium executable.
 - MariaDB 11.8.5 passed lifecycle, authentication, CSRF, migration interruption and drift tests. The new history test paged two same-name owners through 25 interleaved records each, in descending event order. Seeded physical cards were unchanged. Run python -B upgrade/m58/maria.py with the local MariaDB bin directory and PHP executable.
